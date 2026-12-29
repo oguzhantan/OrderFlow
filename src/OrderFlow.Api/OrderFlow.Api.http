@@ -1,6 +1,49 @@
-@OrderFlow.Api_HostAddress = http://localhost:5276
+@base = http://localhost:5276/api
 
-GET {{OrderFlow.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+# @name product
+POST {{base}}/products
+Content-Type: application/json
+
+{"name":"Notebook","price":12.50,"stockQuantity":10,"isActive":true}
 
 ###
+@pid = {{product.response.body.$.id}}
+GET {{base}}/products
+
+###
+GET {{base}}/products/{{pid}}
+
+###
+PUT {{base}}/products/{{pid}}
+Content-Type: application/json
+
+{"name":"Notebook","price":13.25,"stockQuantity":10,"isActive":true,"version":"{{product.response.body.$.version}}"}
+
+###
+# @name order
+POST {{base}}/orders
+Content-Type: application/json
+
+{"items":[{"productId":{{pid}},"quantity":2}]}
+
+###
+@oid = {{order.response.body.$.id}}
+GET {{base}}/orders
+
+###
+GET {{base}}/orders/{{oid}}
+
+###
+POST {{base}}/orders/{{oid}}/payments
+Content-Type: application/json
+
+{"outcome":"failure"}
+
+###
+POST {{base}}/orders/{{oid}}/payments
+Content-Type: application/json
+
+{"outcome":"success"}
+
+###
+GET {{base}}/orders/{{oid}}/payments
