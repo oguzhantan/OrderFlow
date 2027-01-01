@@ -157,6 +157,24 @@ public class WorkflowTests(SqlFixture sql) : IClassFixture<SqlFixture>
     }
 
     [Fact]
+    public async Task ValidationErrorsAndPaymentFieldsKeepTheirPublicShape()
+    {
+        var invalid = await Client.PostAsJsonAsync("/api/products", new ProductRequest("Book", 1.234m, 1));
+        Assert.Equal(BadRequest, invalid.StatusCode);
+        Assert.Equal("application/problem+json", invalid.Content.Headers.ContentType?.MediaType);
+        var problem = await invalid.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.Equal("Use at most two decimal places.", problem.GetProperty("errors").GetProperty("Price")[0].GetString());
+
+        var order = await Place();
+        var response = await Pay(order.Id);
+        Assert.Equal(Created, response.StatusCode);
+        Assert.EndsWith($"/api/orders/{order.Id}/payments", response.Headers.Location!.AbsolutePath);
+        var receipt = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.Equal(new[] { "amount", "createdAt", "id", "orderId", "successful" },
+            receipt.EnumerateObject().Select(p => p.Name).Order());
+    }
+
+    [Fact]
     public async Task CatalogChangesPreserveOrderPrice()
     {
         var order = await Place();

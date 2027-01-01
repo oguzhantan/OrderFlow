@@ -15,12 +15,6 @@ public sealed class PaymentUnresolvedException() : Exception(
 
 public sealed class PaymentService(IOrderStore orders, IPaymentClient payments)
 {
-    public async Task<List<PaymentReceipt>?> ListAsync(int id, CancellationToken ct)
-    {
-        if (await orders.FindWithItemsAsync(id, ct) is null) return null;
-        return await payments.ListAsync(id, ct);
-    }
-
     public async Task<Order?> ReserveAsync(int id, string scenario, CancellationToken ct, bool queue = false)
     {
         var order = await orders.FindWithItemsAsync(id, ct);
@@ -32,13 +26,6 @@ public sealed class PaymentService(IOrderStore orders, IPaymentClient payments)
         if (enqueue) order.MarkQueued();
         if (isNew || enqueue) await orders.SavePaymentStateAsync(order, ct, enqueue);
         return order;
-    }
-
-    public async Task<PaymentReceipt?> PayAsync(int id, string scenario, CancellationToken ct)
-    {
-        var order = await ReserveAsync(id, scenario, ct);
-        if (order is null) return null;
-        return await CompleteAsync(order, ct);
     }
 
     public async Task<PaymentReceipt> CompleteAsync(Order order, CancellationToken ct)
