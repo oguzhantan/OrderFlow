@@ -1,0 +1,29 @@
+param([ValidateSet('Off','Memory','Redis')] [string]$Mode = 'Off')
+# Run from the repository root in a dedicated shell after a Release build.
+. .\local.ps1
+$builder['Initial Catalog'] = 'OrderFlowPerf_' + [guid]::NewGuid().ToString('N')
+$env:ConnectionStrings__OrderFlow = $builder.ConnectionString
+$env:Logging__LogLevel__Default = 'Warning'
+$env:ASPNETCORE_ENVIRONMENT = 'Development'
+$env:ProductCache__Mode = $Mode
+$env:ProductCache__TtlSeconds = '60'
+$env:ASPNETCORE_URLS = 'http://127.0.0.1:5276'
+if ([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port -contains 5276) {
+    throw 'Stop the existing API on port 5276 first.'
+}
+dotnet ef database update --project src/OrderFlow.Infrastructure --startup-project src/OrderFlow.Api --configuration Release --no-build
+if ($LASTEXITCODE) { throw 'Migration failed.' }
+$server = Start-Process dotnet -ArgumentList 'OrderFlow.Api.dll' -WorkingDirectory src/OrderFlow.Api/bin/Release/net10.0 -WindowStyle Hidden -PassThru -RedirectStandardOutput "src/OrderFlow.Api/obj/perf-$Mode.log" -RedirectStandardError "src/OrderFlow.Api/obj/perf-$Mode.err"
+try {
+    Start-Sleep -Seconds 3
+    if ($server.HasExited) { throw 'API startup failed.' }
+    if ((Invoke-RestMethod http://127.0.0.1:5276/api/products).Count -ne 0) { throw 'Expected empty catalog.' }
+    Write-Output "Mode $Mode"
+    dotnet run --file perf/Baseline.cs -c Release
+    if ($LASTEXITCODE) { throw 'Benchmark failed.' }
+    if (Select-String -Quiet -Path "src/OrderFlow.Api/obj/perf-$Mode.log" -Pattern 'Redis .*unavailable|Redis invalidation failed') {
+        throw 'Redis fallback occurred. Discard this run.'
+    }
+} finally {
+    if (!$server.HasExited) { Stop-Process -InputObject $server }
+}

@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using OrderFlow.Domain;
+using OrderFlow.Application;
 
 namespace OrderFlow.Api;
 
@@ -21,6 +22,9 @@ public record ProductResponse(int Id, string Name, decimal Price, int StockQuant
 {
     public static ProductResponse From(Product p) =>
         new(p.Id, p.Name, p.Price, p.StockQuantity, p.IsActive, p.CreatedAt, p.Version);
+
+    public static ProductResponse From(ProductSnapshot p) =>
+        new(p.Id, p.Name, p.Price, p.StockQuantity, p.IsActive, p.CreatedAt, Convert.FromBase64String(p.Version));
 }
 
 public record ItemRequest([Range(1, int.MaxValue)] int ProductId, [Range(1, int.MaxValue)] int Quantity);

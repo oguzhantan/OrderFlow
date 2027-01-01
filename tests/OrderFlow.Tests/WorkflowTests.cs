@@ -25,10 +25,16 @@ public class SqlFixture : IAsyncLifetime
         settings.InitialCatalog = database;
         connection = settings.ConnectionString;
         factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
-            host.UseSetting("ConnectionStrings:OrderFlow", connection));
+            host.UseSetting("ConnectionStrings:OrderFlow", connection)
+                .UseSetting("ProductCache:Mode", "Off"));
     }
 
     public OrderFlowDb Open() => new(new DbContextOptionsBuilder<OrderFlowDb>().UseSqlServer(connection).Options);
+
+    public WebApplicationFactory<Program> Cached(string mode, int ttl = 60, string redis = "127.0.0.1:16379") =>
+        factory.WithWebHostBuilder(host => host.UseSetting("ProductCache:Mode", mode)
+            .UseSetting("ProductCache:TtlSeconds", ttl.ToString())
+            .UseSetting("ConnectionStrings:Redis", redis));
 
     public async Task InitializeAsync()
     {
