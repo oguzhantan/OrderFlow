@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using OrderFlow.Api;
 using OrderFlow.Domain;
@@ -72,6 +73,24 @@ public sealed class MessagingTests(SqlFixture sql) : IClassFixture<SqlFixture>, 
     {
         await using var db = sql.Open();
         return await db.Orders.SingleAsync(o => o.Id == id);
+    }
+
+    [Fact]
+    public async Task RabbitDeliveryPublishesAnalyticsOnlyOncePerCommittedChange()
+    {
+        await using var stream = new TestStream();
+        await stream.CreateAsync();
+        await using var orders = sql.WithBroker(prefix, port).WithWebHostBuilder(host =>
+            host.UseSetting("Kafka:BootstrapServers", TestStream.Servers).UseSetting("Kafka:Topic", stream.Topic));
+        using var client = orders.CreateClient();
+        await Ready(orders.Services);
+        int id = await StreamingTests.Place(client);
+        Assert.Equal(Accepted, (await Queue(client, id)).StatusCode);
+        Assert.Equal(Accepted, (await Queue(client, id)).StatusCode);
+        await using var payment = await sql.StartPayments(prefix: prefix, kafka: TestStream.Servers, topic: stream.Topic);
+        await Until(async () => (await Read(id)).Status == OrderStatus.Paid);
+        var facts = stream.Read(id, 3);
+        Assert.Equal(new[] { "OrderCreated", "OrderPaid", "PaymentSucceeded" }, facts.Select(e => e.EventType).Order());
     }
 
     [Fact]

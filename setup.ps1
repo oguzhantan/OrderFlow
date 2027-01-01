@@ -3,8 +3,10 @@ $ErrorActionPreference = 'Stop'
 . .\local.ps1 Admin
 $null = Get-OrderFlowSetting ORDERS_PASSWORD
 $null = Get-OrderFlowSetting PAYMENTS_PASSWORD
-docker compose up -d --no-recreate --wait sql redis rabbitmq
+docker compose up -d --no-recreate --wait sql redis rabbitmq kafka kafka-ui
 if ($LASTEXITCODE) { throw 'Start Docker Desktop first.' }
+docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic orderflow.business.v1 --partitions 3 --replication-factor 1 --config retention.ms=604800000 --config cleanup.policy=delete
+if ($LASTEXITCODE) { throw 'Kafka topic setup failed.' }
 
 foreach ($name in 'Orders','Payments') {
     if ($Service -ne 'Both' -and $Service -ne $name) { continue }

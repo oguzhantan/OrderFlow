@@ -1,5 +1,6 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using OrderFlow.Streaming;
 
 namespace OrderFlow.Payments;
 
@@ -18,7 +19,7 @@ public sealed record Receipt(Guid Key, int Id, int OrderId, decimal Amount, bool
 
 internal sealed class ChargeConflictException : Exception;
 
-internal sealed class PaymentProcessor(PaymentDb db, IPaymentProvider provider)
+internal sealed class PaymentProcessor(PaymentDb db, IPaymentProvider provider, EventPublisher events)
 {
     public async Task<Receipt?> ChargeAsync(ChargeRequest input, CancellationToken ct)
     {
@@ -55,6 +56,8 @@ internal sealed class PaymentProcessor(PaymentDb db, IPaymentProvider provider)
         try
         {
             await db.SaveChangesAsync(CancellationToken.None);
+            events.Publish(attempt.Successful == true ? BusinessEvent.Succeeded : BusinessEvent.Failed,
+                attempt.OrderId, attempt.Amount);
         }
         catch (DbUpdateConcurrencyException)
         {

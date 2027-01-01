@@ -11,5 +11,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\OrderFlow.Messaging\OrderFlow.Messaging.csproj" />
+    <ProjectReference Include="..\OrderFlow.Streaming\OrderFlow.Streaming.csproj" />
   </ItemGroup>
 </Project>

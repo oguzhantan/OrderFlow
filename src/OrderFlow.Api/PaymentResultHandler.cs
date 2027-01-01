@@ -13,7 +13,7 @@ internal sealed class PaymentResultHandler(IOrderStore orders) : IPaymentHandler
         // Stale results must never clear a newer reservation.
         if (order.PendingPaymentKey != message.Key) return null;
         order.RecordPayment(message.Key, message is PaymentSucceeded);
-        await orders.SavePaymentStateAsync(ct);
+        await orders.SavePaymentStateAsync(order, ct);
         return null;
     }
 }

@@ -27,6 +27,7 @@ try {
 . .\local.ps1 Order
 # Never consume development payment results in the isolated benchmark catalog.
 $env:Rabbit__Enabled = 'false'
+$env:Kafka__BootstrapServers = $null
 $builder['Initial Catalog'] = $catalog
 $env:ConnectionStrings__Orders = $builder.ConnectionString
 $server = Start-Process dotnet -ArgumentList 'OrderFlow.Api.dll' -WorkingDirectory src/OrderFlow.Api/bin/Release/net10.0 -WindowStyle Hidden -PassThru -RedirectStandardOutput "src/OrderFlow.Api/obj/perf-$Mode.log" -RedirectStandardError "src/OrderFlow.Api/obj/perf-$Mode.err"

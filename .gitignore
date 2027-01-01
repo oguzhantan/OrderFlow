@@ -35,3 +35,4 @@ secrets.json
 
 # Local payment simulator receipts
 .payment-ledger/
+.analytics/

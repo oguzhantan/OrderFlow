@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using OrderFlow.Application;
 using OrderFlow.Domain;
+using OrderFlow.Streaming;
 
 namespace OrderFlow.Infrastructure;
 
@@ -30,7 +31,7 @@ internal sealed class ProductStore(OrderFlowDb db) : IProductStore
     }
 }
 
-internal sealed class OrderStore(OrderFlowDb db) : IOrderStore
+internal sealed class OrderStore(OrderFlowDb db, EventPublisher events) : IOrderStore
 {
     public Task<List<Order>> ListAsync(CancellationToken ct) =>
         db.Orders.AsNoTracking().Include(o => o.Items).OrderBy(o => o.Id).ToListAsync(ct);
@@ -52,9 +53,10 @@ internal sealed class OrderStore(OrderFlowDb db) : IOrderStore
         {
             throw new ConflictException("A product changed. Refresh stock and prices.");
         }
+        events.Publish(BusinessEvent.Created, order.Id, order.Total);
     }
 
-    public async Task SavePaymentStateAsync(CancellationToken ct)
+    public async Task SavePaymentStateAsync(Order order, CancellationToken ct)
     {
         try
         {
@@ -64,5 +66,7 @@ internal sealed class OrderStore(OrderFlowDb db) : IOrderStore
         {
             throw new ConflictException("Another payment attempt changed this order.");
         }
+        if (order.Status == OrderStatus.Paid)
+            events.Publish(BusinessEvent.Paid, order.Id, order.Total);
     }
 }

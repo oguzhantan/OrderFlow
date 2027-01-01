@@ -28,7 +28,7 @@ public sealed class PaymentService(IOrderStore orders, IPaymentClient payments)
 
         var isNew = order.PendingPaymentKey is null;
         order.BeginPayment(scenario);
-        if (isNew) await orders.SavePaymentStateAsync(ct);
+        if (isNew) await orders.SavePaymentStateAsync(order, ct);
         return order;
     }
 
@@ -44,7 +44,7 @@ public sealed class PaymentService(IOrderStore orders, IPaymentClient payments)
             throw new PaymentUnresolvedException();
 
         order.RecordPayment(key, receipt.Successful);
-        await orders.SavePaymentStateAsync(CancellationToken.None);
+        await orders.SavePaymentStateAsync(order, CancellationToken.None);
         return receipt;
     }
 }

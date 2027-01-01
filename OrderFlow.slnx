@@ -1,11 +1,13 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/OrderFlow.Analytics/OrderFlow.Analytics.csproj" />
     <Project Path="src/OrderFlow.Api/OrderFlow.Api.csproj" />
     <Project Path="src/OrderFlow.Application/OrderFlow.Application.csproj" />
     <Project Path="src/OrderFlow.Domain/OrderFlow.Domain.csproj" />
     <Project Path="src/OrderFlow.Infrastructure/OrderFlow.Infrastructure.csproj" />
     <Project Path="src/OrderFlow.Messaging/OrderFlow.Messaging.csproj" />
     <Project Path="src/OrderFlow.Payments/OrderFlow.Payments.csproj" />
+    <Project Path="src/OrderFlow.Streaming/OrderFlow.Streaming.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OrderFlow.Tests/OrderFlow.Tests.csproj" />

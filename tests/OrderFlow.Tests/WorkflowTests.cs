@@ -41,6 +41,7 @@ public class SqlFixture : IAsyncLifetime
             host.UseSetting("ConnectionStrings:Orders", connection)
                 .UseSetting("Payments:Url", PaymentsApp.Urls.Single())
                 .UseSetting("Payments:Token", Token)
+                .UseSetting("Kafka:BootstrapServers", "")
                 .UseSetting("Rabbit:Enabled", "false")
                 .UseSetting("ProductCache:Mode", "Off"));
     }
@@ -56,13 +57,16 @@ public class SqlFixture : IAsyncLifetime
         factory.WithWebHostBuilder(host => host.UseSetting("Rabbit:Enabled", "true")
             .UseSetting("Rabbit:Prefix", prefix).UseSetting("Rabbit:Port", port.ToString()));
 
-    public async Task<WebApplication> StartPayments(string? provider = null, string? prefix = null)
+    public async Task<WebApplication> StartPayments(string? provider = null, string? prefix = null,
+        string? kafka = null, string? topic = null)
     {
         var app = PaymentHost.Build([], builder =>
         {
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Configuration["ConnectionStrings:Payments"] = paymentConnection;
             builder.Configuration["Payments:Token"] = Token;
+            builder.Configuration["Kafka:BootstrapServers"] = kafka;
+            builder.Configuration["Kafka:Topic"] = topic;
             builder.Configuration["Rabbit:Enabled"] = prefix == null ? "false" : "true";
             builder.Configuration["Rabbit:Prefix"] = prefix;
             builder.Configuration["PaymentProvider:Url"] = provider ?? SimulatorApp.Urls.Single();

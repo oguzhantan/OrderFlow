@@ -1,6 +1,6 @@
 # OrderFlow
 
-Stage 6 adds [asynchronous RabbitMQ payments](docs/stage-6.md) alongside the synchronous HTTP path between two independently deployable .NET 10 services. Order Service retains the public API, products, inventory, orders and Redis cache. Payment Service owns charge attempts and communicates with the local payment simulator. See [service boundaries and recovery](docs/stage-5.md).
+Stage 7 adds [Kafka analytics and replay](docs/stage-7.md). Stage 6 provides [asynchronous RabbitMQ payments](docs/stage-6.md) alongside the synchronous HTTP path between two independently deployable .NET 10 services. Order Service retains the public API, products, inventory, orders and Redis cache. Payment Service owns charge attempts and communicates with the local payment simulator. See [service boundaries and recovery](docs/stage-5.md).
 
 ## Local setup
 
@@ -10,12 +10,14 @@ Use PowerShell 7, the SDK pinned by global.json and Docker Desktop with Linux co
 dotnet tool restore
 dotnet build OrderFlow.slnx
 pwsh -File setup.ps1
-docker compose --profile apps up -d --build --no-deps orders payments simulator
+docker compose --profile apps up -d --build --no-deps orders payments simulator analytics
 ```
 
-Setup generates local secrets in ignored `.env`, starts SQL Server, Redis and RabbitMQ, migrates the two service databases and provisions separate runtime logins. Keep the file with the SQL and RabbitMQ volumes. Never commit it or publish expanded Compose configuration. The legacy OrderFlow database and its payment history remain separate. Stage 6 retains the Stage 5 databases. Do not point either new migration set at the old database.
+Setup generates local secrets in ignored `.env`, starts SQL Server, Redis, RabbitMQ, Kafka and its read-only UI, migrates the two service databases and provisions separate runtime logins. Keep the file with the SQL and RabbitMQ volumes. Never commit it or publish expanded Compose configuration. The legacy OrderFlow database and its payment history remain separate. Stage 7 retains the Stage 5 databases. Do not point either new migration set at the old database.
 
-Open [OpenAPI](http://127.0.0.1:5276/openapi/v1.json) or run [the HTTP examples](src/OrderFlow.Api/OrderFlow.Api.http). Only the Order Service application port is published. Stop the application containers with `docker compose --profile apps stop orders payments simulator`. Use `docker compose stop sql redis rabbitmq` when finished with local infrastructure.
+Open [OpenAPI](http://127.0.0.1:5276/openapi/v1.json) or run [the HTTP examples](src/OrderFlow.Api/OrderFlow.Api.http). Only the Order Service application port is published. Stop the application containers with `docker compose --profile apps stop orders payments simulator analytics`. Use `docker compose stop sql redis rabbitmq kafka-ui kafka` when finished with local infrastructure.
+
+Inspect events in [Kafbat UI](http://127.0.0.1:18080). To keep Payment stopped, omit payments from the startup command. Run the worker separately with `dotnet run --project src/OrderFlow.Analytics` using a fresh group when switching state directories.
 
 ### Run with dotnet instead
 
@@ -54,7 +56,7 @@ Use 1–100 distinct products and positive quantities. Prices have at most two d
 
 ## Verification
 
-With SQL, Redis and RabbitMQ running, use a dedicated test terminal. Tests create and drop isolated pairs of databases and run real HTTP hosts on ephemeral ports. No running application containers are needed.
+With SQL, Redis, RabbitMQ and Kafka running, use a dedicated test terminal. Tests create and drop isolated pairs of databases and run real HTTP hosts on ephemeral ports. No running application containers are needed.
 
 ```powershell
 . .\local.ps1 Admin

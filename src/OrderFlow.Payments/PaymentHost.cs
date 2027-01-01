@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using OrderFlow.Messaging;
+using OrderFlow.Streaming;
 
 namespace OrderFlow.Payments;
 
@@ -19,6 +20,7 @@ public static class PaymentHost
             config.GetConnectionString("Payments") ?? throw new InvalidOperationException("Configure ConnectionStrings__Payments.")));
         builder.Services.AddPaymentProvider(config);
         builder.Services.AddScoped<PaymentProcessor>();
+        builder.Services.AddSingleton<EventPublisher>();
         builder.Services.AddPaymentMessaging<PaymentRequestHandler>(Inbox.Requests);
         builder.Services.AddProblemDetails();
         var app = builder.Build();

@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
 using Microsoft.Extensions.Http.Resilience;
 using Polly;
+using OrderFlow.Streaming;
 
 namespace OrderFlow.Infrastructure;
 
@@ -43,6 +44,7 @@ public static class Registration
                 ?? throw new InvalidOperationException("Configure ConnectionStrings__Orders.")));
         services.AddScoped<IProductStore, ProductStore>();
         services.AddScoped<IOrderStore, OrderStore>();
+        services.AddSingleton<EventPublisher>();
         var mode = configuration["ProductCache:Mode"] ?? "Off";
         if (mode == "Off") return services.AddSingleton<IProductCache, DisabledCache>();
         if (mode is not ("Memory" or "Redis"))

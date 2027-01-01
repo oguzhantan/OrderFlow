@@ -15,6 +15,7 @@ $env:Payments__Token = Get-OrderFlowSetting PAYMENT_TOKEN
 $env:Rabbit__Password = Get-OrderFlowSetting RABBIT_PASSWORD
 $env:Rabbit__Port = if ($env:AMQP_PORT) { $env:AMQP_PORT } else { '15673' }
 $env:Rabbit__Enabled = if ($Role -eq 'Admin') { 'false' } else { 'true' }
+$env:Kafka__BootstrapServers = if ($Role -ne 'Admin') { '127.0.0.1:19092' }
 $env:ConnectionStrings__Orders = $null
 $env:ConnectionStrings__Payments = $null
 $env:ConnectionStrings__OrderFlow = $null
