@@ -1,6 +1,6 @@
 # OrderFlow
 
-OrderFlow is a backend engineering lab for studying how orders, inventory and payments behave under contention. Stage 3 runs as a single .NET 10 Web API with EF Core 10 and SQL Server 2022 Developer.
+OrderFlow is a backend engineering lab for studying how orders, inventory and payments behave under contention. Stage 4 runs a .NET 10 Web API with EF Core, SQL Server, Redis and a local HTTP payment simulator.
 
 ## Run locally
 
@@ -14,6 +14,8 @@ dotnet build OrderFlow.slnx
 dotnet ef database update --project src/OrderFlow.Infrastructure --startup-project src/OrderFlow.Api
 dotnet run --project src/OrderFlow.Api --launch-profile http
 ```
+
+For payments, start the local provider in a separate terminal from the repository root with `dotnet run --project tools/OrderFlow.PaymentSimulator`. Keep it running on port 5287. See [Stage 4 reliability](docs/stage-4.md) for timeout, retry, circuit breaker and recovery scenarios. The automated tests start their own simulator.
 
 The script generates a random password in the ignored `.env` on first use and exports the connection string for this shell. Run `. .\local.ps1` in each new shell. Keep the file private and retain it with the named volume. Changing it does not rotate the existing SQL login. SQL listens on loopback port 14335. The local setup uses sa and trusts the development server certificate. Never deploy these settings or expose this unauthenticated API publicly.
 
@@ -29,9 +31,9 @@ Open [OpenAPI JSON](http://localhost:5276/openapi/v1.json) in Development. Run [
 | GET | /api/orders/{id} | Read items and total |
 | POST, GET | /api/orders/{id}/payments | Record a simulated attempt or list attempts |
 
-Use 1–100 distinct product IDs per order and positive integer quantities. Prices have two decimal places at most. The API calculates totals from persisted order item prices. Payment accepts `{"outcome":"failure"}` or `{"outcome":"success"}`. Both create an attempt (201). Failed payments keep stock reserved and allow retries. Never send payment credentials.
+Use 1–100 distinct product IDs per order and positive integer quantities. Prices have two decimal places at most. The API calculates totals from persisted order item prices. Payment accepts `{"outcome":"failure"}` or `{"outcome":"success"}`. Both create a confirmed attempt (201) when the provider responds. Failed payments keep stock reserved and allow retries. Never send payment credentials.
 
-Controllers call application services. Domain entities enforce stock and payment rules. SQL adapters share a request-scoped DbContext. See the [Stage 2 architecture](docs/stage-2.md) for dependencies and transaction boundaries. Each write uses one SaveChanges transaction. SQL rowversion detects overlapping writes. A filtered unique index allows one successful payment per order. ProblemDetails distinguishes invalid input (400), missing records (404), conflicts (409) and unexpected failures (500). Refresh state before retrying a conflict. Product PUT requires the base64 version from the latest product response. Missing versions return 400 and stale versions return 409. Reload the product and reconcile stock before resubmitting. The API accepts only localhost and loopback Host values by default. Lists are unpaginated at this stage.
+Controllers call application services. Domain entities enforce stock and payment rules. SQL adapters share a request-scoped DbContext. See the [Stage 2 architecture](docs/stage-2.md) for dependencies and transaction boundaries. Payment reserves its idempotency key before HTTP and commits the confirmed result separately. An unknown result returns 503. Check payment history and retry the same outcome. SQL rowversion detects overlapping writes. A filtered unique index allows one successful payment per order. ProblemDetails distinguishes invalid input (400), missing records (404), conflicts (409) and unexpected failures (500). Refresh state before retrying a conflict. Product PUT requires the base64 version from the latest product response. Missing versions return 400 and stale versions return 409. Reload the product and reconcile stock before resubmitting. The API accepts only localhost and loopback Host values by default. Lists are unpaginated at this stage.
 
 ## Product cache
 

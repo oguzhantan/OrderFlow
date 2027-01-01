@@ -8,6 +8,8 @@ builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddScoped<ProductService>();
 builder.Services.AddScoped<OrderService>();
+builder.Services.AddScoped<PaymentService>();
+builder.Services.AddPaymentProvider(builder.Configuration);
 builder.Services.AddOrderFlowSql(builder.Configuration);
 
 var app = builder.Build();

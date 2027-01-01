@@ -47,3 +47,22 @@ Content-Type: application/json
 
 ###
 GET {{base}}/orders/{{oid}}/payments
+
+###
+# Use a new order for the timeout lab. Repeat the same request after 503.
+# Other outcomes: transient, permanent, outage.
+# @name slowOrder
+POST {{base}}/orders
+Content-Type: application/json
+
+{"items":[{"productId":{{pid}},"quantity":1}]}
+
+###
+@slowId = {{slowOrder.response.body.$.id}}
+POST {{base}}/orders/{{slowId}}/payments
+Content-Type: application/json
+
+{"outcome":"slow"}
+
+###
+GET {{base}}/orders/{{slowId}}/payments

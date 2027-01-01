@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using OrderFlow.Api;
 using OrderFlow.Infrastructure;
 using OrderFlow.Domain;
+using OrderFlow.PaymentSimulator;
 using static System.Net.HttpStatusCode;
 
 namespace OrderFlow.Tests;
@@ -17,6 +18,9 @@ public class SqlFixture : IAsyncLifetime
     private readonly WebApplicationFactory<Program> factory;
     private readonly string connection;
     public HttpClient Client { get; private set; } = null!;
+    public string LedgerPath => Path.Combine(AppContext.BaseDirectory, ".payment-ledger", database);
+    public Microsoft.AspNetCore.Builder.WebApplication SimulatorApp { get; private set; } = null!;
+    public Ledger Ledger => SimulatorApp.Services.GetRequiredService<Ledger>();
 
     public SqlFixture()
     {
@@ -26,10 +30,14 @@ public class SqlFixture : IAsyncLifetime
         connection = settings.ConnectionString;
         factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
             host.UseSetting("ConnectionStrings:OrderFlow", connection)
+                .UseSetting("PaymentProvider:Url", SimulatorApp.Urls.Single())
                 .UseSetting("ProductCache:Mode", "Off"));
     }
 
     public OrderFlowDb Open() => new(new DbContextOptionsBuilder<OrderFlowDb>().UseSqlServer(connection).Options);
+
+    public WebApplicationFactory<Program> WithProvider(string url) =>
+        factory.WithWebHostBuilder(host => host.UseSetting("PaymentProvider:Url", url));
 
     public WebApplicationFactory<Program> Cached(string mode, int ttl = 60, string redis = "127.0.0.1:16379") =>
         factory.WithWebHostBuilder(host => host.UseSetting("ProductCache:Mode", mode)
@@ -40,6 +48,8 @@ public class SqlFixture : IAsyncLifetime
     {
         await using var db = Open();
         await db.Database.MigrateAsync();
+        SimulatorApp = Simulator.Build(LedgerPath);
+        await SimulatorApp.StartAsync();
         Client = factory.CreateClient();
         using var scope = factory.Services.CreateScope();
         var apiDb = scope.ServiceProvider.GetRequiredService<OrderFlowDb>();
@@ -49,6 +59,7 @@ public class SqlFixture : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await factory.DisposeAsync();
+        if (SimulatorApp is not null) await SimulatorApp.DisposeAsync();
         await using var db = Open();
         if (db.Database.GetDbConnection().Database == database)
             await db.Database.EnsureDeletedAsync();
@@ -237,7 +248,9 @@ public class WorkflowTests(SqlFixture sql) : IClassFixture<SqlFixture>
         var order = await Place();
         await using var db = sql.Open();
         var pending = await db.Orders.Include(o => o.Items).SingleAsync(o => o.Id == order.Id);
-        var payment = pending.RecordPayment(true);
+        var key = pending.BeginPayment("success");
+        await db.SaveChangesAsync();
+        var payment = pending.RecordPayment(key, true);
         db.Payments.Add(payment);
         // Inject an invalid SQL value without exposing a public domain setter.
         db.Entry(payment).Property(p => p.Amount).CurrentValue = 0;
@@ -245,6 +258,7 @@ public class WorkflowTests(SqlFixture sql) : IClassFixture<SqlFixture>
 
         await using var check = sql.Open();
         Assert.Equal(OrderStatus.PendingPayment, (await check.Orders.FindAsync(order.Id))!.Status);
+        Assert.Equal(key, (await check.Orders.FindAsync(order.Id))!.PendingPaymentKey);
         Assert.False(await check.Payments.AnyAsync(p => p.OrderId == order.Id));
     }
 
@@ -288,10 +302,10 @@ public class OrderTests
         var product = new Product("A", 3, 5, true);
         var order = Order.Place([(1, 2)], new Dictionary<int, Product> { [1] = product });
         product.Update("A", 42, 3, true, product.Version);
-        Assert.False(order.RecordPayment(false).Successful);
+        Assert.False(order.RecordPayment(order.BeginPayment("failure"), false).Successful);
         Assert.Equal(OrderStatus.PendingPayment, order.Status);
-        Assert.Equal(6m, order.RecordPayment(true).Amount);
+        Assert.Equal(6m, order.RecordPayment(order.BeginPayment("success"), true).Amount);
         Assert.Equal(OrderStatus.Paid, order.Status);
-        Assert.Throws<ConflictException>(() => order.RecordPayment(false));
+        Assert.Throws<ConflictException>(() => order.BeginPayment("failure"));
     }
 }

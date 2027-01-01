@@ -51,6 +51,8 @@ public class Order
     public int Id { get; private set; }
     public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
     public OrderStatus Status { get; private set; }
+    public Guid? PendingPaymentKey { get; private set; }
+    public string? PendingScenario { get; private set; }
     public IReadOnlyCollection<OrderItem> Items => _items.AsReadOnly();
     public decimal Total => _items.Sum(i => i.UnitPrice * i.Quantity);
     public byte[] Version { get; private set; } = [];
@@ -82,13 +84,30 @@ public class Order
         return order;
     }
 
-    public Payment RecordPayment(bool successful)
+    public Guid BeginPayment(string scenario)
     {
         if (Status == OrderStatus.Paid)
             throw new ConflictException("Order already paid.");
         if (_items.Count == 0)
             throw new InvalidOperationException("Load order items before recording payment.");
+        if (PendingPaymentKey is Guid key)
+        {
+            if (PendingScenario != scenario)
+                throw new ConflictException("Payment unresolved. Retry the original outcome.");
+            return key;
+        }
 
+        PendingScenario = scenario;
+        PendingPaymentKey = Guid.NewGuid();
+        return PendingPaymentKey.Value;
+    }
+
+    public Payment RecordPayment(Guid key, bool successful)
+    {
+        if (PendingPaymentKey != key || Status == OrderStatus.Paid)
+            throw new ConflictException("Payment does not match the pending attempt.");
+        PendingPaymentKey = null;
+        PendingScenario = null;
         if (successful) Status = OrderStatus.Paid;
         return new Payment(Id, Total, successful);
     }

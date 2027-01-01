@@ -68,7 +68,11 @@ public class CacheTests(SqlFixture sql) : IClassFixture<SqlFixture>
         Assert.Equal(0, (await client.GetFromJsonAsync<ProductResponse>(url))!.StockQuantity);
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/orders", body)).StatusCode);
         var paid = await client.PostAsJsonAsync($"/api/orders/{order.Id}/payments", new { outcome = "success" });
-        Assert.Equal(7, (await paid.Content.ReadFromJsonAsync<PaymentResponse>())!.Amount);
+        Assert.Equal(HttpStatusCode.Created, paid.StatusCode);
+        var payment = (await paid.Content.ReadFromJsonAsync<PaymentResponse>())!;
+        Assert.True(payment.Successful);
+        Assert.Equal(7, payment.Amount);
+        Assert.Equal("Paid", (await client.GetFromJsonAsync<OrderResponse>($"/api/orders/{order.Id}"))!.Status);
     }
 
     [Fact]

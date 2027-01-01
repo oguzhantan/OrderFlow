@@ -8,4 +8,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/OrderFlow.Tests/OrderFlow.Tests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/OrderFlow.PaymentSimulator/OrderFlow.PaymentSimulator.csproj" />
+  </Folder>
 </Solution>

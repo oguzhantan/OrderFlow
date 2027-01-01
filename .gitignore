@@ -32,3 +32,6 @@ secrets.json
 *.p12
 *.key
 *.pem
+
+# Local payment simulator receipts
+.payment-ledger/

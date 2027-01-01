@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\OrderFlow.Api\OrderFlow.Api.csproj" />
+    <ProjectReference Include="..\..\tools\OrderFlow.PaymentSimulator\OrderFlow.PaymentSimulator.csproj" />
   </ItemGroup>
 
 </Project>

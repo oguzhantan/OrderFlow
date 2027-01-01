@@ -62,6 +62,18 @@ internal sealed class OrderStore(OrderFlowDb db) : IOrderStore
             .OrderBy(p => p.Id).ToListAsync(ct);
     }
 
+    public async Task ReservePaymentAsync(CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConflictException("Another payment attempt changed this order.");
+        }
+    }
+
     public async Task RecordAsync(Order order, Payment payment, CancellationToken ct)
     {
         db.Payments.Add(payment);

@@ -38,7 +38,7 @@ public record OrderResponse(int Id, string Status, decimal Total, DateTime Creat
                 .Select(i => new ItemResponse(i.ProductId, i.Quantity, i.UnitPrice)).ToArray());
 }
 
-public record PaymentRequest([Required, RegularExpression("success|failure")] string Outcome);
+public record PaymentRequest([Required, RegularExpression("success|failure|transient|permanent|slow|outage")] string Outcome);
 public record PaymentResponse(int Id, int OrderId, decimal Amount, bool Successful, DateTime CreatedAt)
 {
     public static PaymentResponse From(Payment p) => new(p.Id, p.OrderId, p.Amount, p.Successful, p.CreatedAt);

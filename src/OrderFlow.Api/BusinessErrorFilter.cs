@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using OrderFlow.Domain;
+using OrderFlow.Application;
 
 namespace OrderFlow.Api;
 
@@ -14,6 +15,7 @@ public sealed class BusinessErrorFilter(ProblemDetailsFactory problems) : IExcep
             InvalidInputException => 400,
             MissingProductException => 404,
             ConflictException => 409,
+            PaymentUnresolvedException => 503,
             _ => null
         };
         if (status is null) return;

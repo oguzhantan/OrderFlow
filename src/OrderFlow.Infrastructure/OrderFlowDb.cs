@@ -21,6 +21,10 @@ public class OrderFlowDb(DbContextOptions<OrderFlowDb> options) : DbContext(opti
         var order = model.Entity<Order>();
         order.Property(o => o.Status).HasConversion<string>().HasMaxLength(20);
         order.Property(o => o.Version).IsRowVersion();
+        order.Property(o => o.PendingScenario).HasMaxLength(20);
+        order.ToTable(t => t.HasCheckConstraint("CK_Order_PendingPayment",
+            "(PendingPaymentKey IS NULL AND PendingScenario IS NULL) OR " +
+            "(PendingPaymentKey IS NOT NULL AND PendingScenario IS NOT NULL AND Status = 'PendingPayment')"));
         order.ToTable(t => t.HasCheckConstraint("CK_Order_Status", "Status IN ('PendingPayment','Paid')"));
 
         var item = model.Entity<OrderItem>();

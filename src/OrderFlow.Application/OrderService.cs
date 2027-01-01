@@ -10,6 +10,7 @@ public interface IOrderStore
     Task PlaceAsync(Order order, CancellationToken ct);
     Task<List<Payment>?> ListPaymentsAsync(int orderId, CancellationToken ct);
     Task RecordAsync(Order order, Payment payment, CancellationToken ct);
+    Task ReservePaymentAsync(CancellationToken ct);
 }
 
 public sealed class OrderService(IOrderStore orders, IProductCache cache)
@@ -29,15 +30,4 @@ public sealed class OrderService(IOrderStore orders, IProductCache cache)
         return order;
     }
 
-    public Task<List<Payment>?> PaymentsAsync(int id, CancellationToken ct) => orders.ListPaymentsAsync(id, ct);
-
-    public async Task<Payment?> PayAsync(int id, bool successful, CancellationToken ct)
-    {
-        var order = await orders.FindWithItemsAsync(id, ct);
-        if (order is null) return null;
-
-        var payment = order.RecordPayment(successful);
-        await orders.RecordAsync(order, payment, ct);
-        return payment;
-    }
 }

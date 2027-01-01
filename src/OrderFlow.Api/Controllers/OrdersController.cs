@@ -25,18 +25,4 @@ public class OrdersController(OrderService orders) : ControllerBase
         return CreatedAtAction(nameof(Get), new { order.Id }, OrderResponse.From(order));
     }
 
-    [HttpGet("{id:int}/payments")]
-    public async Task<ActionResult<IEnumerable<PaymentResponse>>> Payments(int id, CancellationToken ct)
-    {
-        var attempts = await orders.PaymentsAsync(id, ct);
-        return attempts is null ? NotFound() : Ok(attempts.Select(PaymentResponse.From));
-    }
-
-    [HttpPost("{id:int}/payments")]
-    public async Task<ActionResult<PaymentResponse>> Pay(int id, PaymentRequest request, CancellationToken ct)
-    {
-        var payment = await orders.PayAsync(id, request.Outcome == "success", ct);
-        if (payment is null) return NotFound();
-        return CreatedAtAction(nameof(Payments), new { id }, PaymentResponse.From(payment));
-    }
 }
