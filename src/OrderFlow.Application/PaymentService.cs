@@ -21,14 +21,22 @@ public sealed class PaymentService(IOrderStore orders, IPaymentClient payments)
         return await payments.ListAsync(id, ct);
     }
 
-    public async Task<PaymentReceipt?> PayAsync(int id, string scenario, CancellationToken ct)
+    public async Task<Order?> ReserveAsync(int id, string scenario, CancellationToken ct)
     {
         var order = await orders.FindWithItemsAsync(id, ct);
         if (order is null) return null;
 
         var isNew = order.PendingPaymentKey is null;
-        var key = order.BeginPayment(scenario);
+        order.BeginPayment(scenario);
         if (isNew) await orders.SavePaymentStateAsync(ct);
+        return order;
+    }
+
+    public async Task<PaymentReceipt?> PayAsync(int id, string scenario, CancellationToken ct)
+    {
+        var order = await ReserveAsync(id, scenario, ct);
+        if (order is null) return null;
+        var key = order.PendingPaymentKey!.Value;
 
         // Replaying an unresolved order reuses the key even if Payments already committed.
         var receipt = await payments.ChargeAsync(key, id, order.Total, scenario, ct);

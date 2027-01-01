@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 . .\local.ps1 Admin
 $null = Get-OrderFlowSetting ORDERS_PASSWORD
 $null = Get-OrderFlowSetting PAYMENTS_PASSWORD
-docker compose up -d --no-recreate --wait sql redis
+docker compose up -d --no-recreate --wait sql redis rabbitmq
 if ($LASTEXITCODE) { throw 'Start Docker Desktop first.' }
 
 foreach ($name in 'Orders','Payments') {

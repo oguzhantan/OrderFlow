@@ -12,6 +12,9 @@ function Get-OrderFlowSetting([string]$Name) {
     return $entry.Substring($Name.Length + 1)
 }
 $env:Payments__Token = Get-OrderFlowSetting PAYMENT_TOKEN
+$env:Rabbit__Password = Get-OrderFlowSetting RABBIT_PASSWORD
+$env:Rabbit__Port = if ($env:AMQP_PORT) { $env:AMQP_PORT } else { '15673' }
+$env:Rabbit__Enabled = if ($Role -eq 'Admin') { 'false' } else { 'true' }
 $env:ConnectionStrings__Orders = $null
 $env:ConnectionStrings__Payments = $null
 $env:ConnectionStrings__OrderFlow = $null

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using OrderFlow.Messaging;
 
 namespace OrderFlow.Payments;
 
@@ -18,6 +19,7 @@ public static class PaymentHost
             config.GetConnectionString("Payments") ?? throw new InvalidOperationException("Configure ConnectionStrings__Payments.")));
         builder.Services.AddPaymentProvider(config);
         builder.Services.AddScoped<PaymentProcessor>();
+        builder.Services.AddPaymentMessaging<PaymentRequestHandler>(Inbox.Requests);
         builder.Services.AddProblemDetails();
         var app = builder.Build();
         var secret = config["Payments:Token"];
@@ -35,8 +37,16 @@ public static class PaymentHost
             }
             await next();
         });
-        app.MapPost("/internal/payments", (ChargeRequest input, PaymentProcessor processor, CancellationToken ct) =>
-            processor.ChargeAsync(input, ct));
+        app.MapPost("/internal/payments", async Task<IResult> (ChargeRequest input, PaymentProcessor processor, CancellationToken ct) =>
+        {
+            try
+            {
+                var receipt = await processor.ChargeAsync(input, ct);
+                return receipt is null ? Results.StatusCode(503) : Results.Ok(receipt);
+            }
+            catch (InvalidDataException) { return Results.BadRequest(); }
+            catch (ChargeConflictException) { return Results.Conflict(); }
+        });
         app.MapGet("/internal/payments/{orderId:int}", async (int orderId, PaymentDb db, CancellationToken ct) =>
             (await db.Payments.AsNoTracking().Where(p => p.OrderId == orderId && p.Successful != null)
                 .OrderBy(p => p.Id).ToListAsync(ct)).Select(Receipt.From));

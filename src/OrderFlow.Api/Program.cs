@@ -1,6 +1,7 @@
 using OrderFlow.Api;
 using OrderFlow.Application;
 using OrderFlow.Infrastructure;
+using OrderFlow.Messaging;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers(options => options.Filters.Add<BusinessErrorFilter>());
@@ -9,6 +10,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddScoped<ProductService>();
 builder.Services.AddScoped<OrderService>();
 builder.Services.AddScoped<PaymentService>();
+builder.Services.AddPaymentMessaging<PaymentResultHandler>(Inbox.Results);
 builder.Services.AddPaymentsClient(builder.Configuration);
 builder.Services.AddOrderFlowSql(builder.Configuration);
 

@@ -13,4 +13,8 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" PrivateAssets="all" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\OrderFlow.Messaging\OrderFlow.Messaging.csproj" />
+  </ItemGroup>
+
 </Project>

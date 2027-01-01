@@ -9,4 +9,7 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="10.0.0" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OrderFlow.Messaging\OrderFlow.Messaging.csproj" />
+  </ItemGroup>
 </Project>

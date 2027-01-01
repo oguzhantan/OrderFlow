@@ -66,3 +66,24 @@ Content-Type: application/json
 
 ###
 GET {{base}}/orders/{{slowId}}/payments
+
+###
+# @name queuedOrder
+POST {{base}}/orders
+Content-Type: application/json
+
+{"items":[{"productId":{{pid}},"quantity":1}]}
+
+###
+@queuedId = {{queuedOrder.response.body.$.id}}
+# 202 confirms publication. Poll the order and payment history below.
+POST {{base}}/orders/{{queuedId}}/payments/async
+Content-Type: application/json
+
+{"outcome":"success"}
+
+###
+GET {{base}}/orders/{{queuedId}}
+
+###
+GET {{base}}/orders/{{queuedId}}/payments

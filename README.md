@@ -1,6 +1,6 @@
 # OrderFlow
 
-Stage 5 separates ordering and payments into two independently deployable .NET 10 services. Order Service retains the public API, products, inventory, orders and Redis cache. Payment Service owns charge attempts and communicates with the local payment simulator. See [service boundaries and recovery](docs/stage-5.md).
+Stage 6 adds [asynchronous RabbitMQ payments](docs/stage-6.md) alongside the synchronous HTTP path between two independently deployable .NET 10 services. Order Service retains the public API, products, inventory, orders and Redis cache. Payment Service owns charge attempts and communicates with the local payment simulator. See [service boundaries and recovery](docs/stage-5.md).
 
 ## Local setup
 
@@ -13,9 +13,9 @@ pwsh -File setup.ps1
 docker compose --profile apps up -d --build --no-deps orders payments simulator
 ```
 
-Setup generates local secrets in ignored `.env`, starts SQL Server and Redis, migrates the two new databases and provisions separate runtime logins. Keep the file with the SQL volume. Never commit it or publish expanded Compose configuration. The legacy OrderFlow database and its payment history remain separate. Stage 5 starts empty. Do not point either new migration set at the old database.
+Setup generates local secrets in ignored `.env`, starts SQL Server, Redis and RabbitMQ, migrates the two service databases and provisions separate runtime logins. Keep the file with the SQL and RabbitMQ volumes. Never commit it or publish expanded Compose configuration. The legacy OrderFlow database and its payment history remain separate. Stage 6 retains the Stage 5 databases. Do not point either new migration set at the old database.
 
-Open [OpenAPI](http://127.0.0.1:5276/openapi/v1.json) or run [the HTTP examples](src/OrderFlow.Api/OrderFlow.Api.http). Only the Order Service application port is published. Stop the application containers with `docker compose --profile apps stop orders payments simulator`. Use `docker compose stop sql redis` when finished with local infrastructure.
+Open [OpenAPI](http://127.0.0.1:5276/openapi/v1.json) or run [the HTTP examples](src/OrderFlow.Api/OrderFlow.Api.http). Only the Order Service application port is published. Stop the application containers with `docker compose --profile apps stop orders payments simulator`. Use `docker compose stop sql redis rabbitmq` when finished with local infrastructure.
 
 ### Run with dotnet instead
 
@@ -37,6 +37,8 @@ dotnet run --project tools/OrderFlow.PaymentSimulator --no-launch-profile
 
 The local endpoints use ports 5276, 5288 and 5287 respectively. SQL listens on 14335 and Redis on 16379, both on loopback. Local development trusts the SQL server certificate. Redis and the public API have no user authentication. The internal payment endpoint requires the generated service token. Never send card credentials.
 
+[RabbitMQ Management](http://127.0.0.1:15672/) uses the local orderflow account and RABBIT_PASSWORD from the ignored .env file. AMQP listens on loopback port 15673. Run setup.ps1 when upgrading from Stage 5 to generate the new secret before using Compose.
+
 ## Public API
 
 | Method | Path | Behavior |
@@ -46,17 +48,20 @@ The local endpoints use ports 5276, 5288 and 5287 respectively. SQL listens on 1
 | POST, GET | /api/orders | Reserve stock and create a pending order, or list orders |
 | GET | /api/orders/{id} | Read items and total |
 | POST, GET | /api/orders/{id}/payments | Request payment or list confirmed attempts |
+| POST | /api/orders/{id}/payments/async | Same body, 202 after broker confirmation. Poll order and history for the result. |
 
-Use 1–100 distinct products and positive quantities. Prices have at most two decimal places. Product PUT requires the latest base64 version. Missing versions return 400, stale versions 409. Refresh before retrying. Payment amounts use order item price snapshots. Both `{"outcome":"failure"}` and `{"outcome":"success"}` return 201 when confirmed. A decline retains reserved stock. After an uncertain response, compare the order and payment history, then replay the original POST if still pending. See [failure scenarios](docs/stage-5.md).
+Use 1–100 distinct products and positive quantities. Prices have at most two decimal places. Product PUT requires the latest base64 version. Missing versions return 400, stale versions 409. Refresh before retrying. Payment amounts use order item price snapshots. On the synchronous path both `{"outcome":"failure"}` and `{"outcome":"success"}` return 201 when confirmed. A decline retains reserved stock. After an uncertain response, compare the order and payment history, then replay the original POST if still pending. See [failure scenarios](docs/stage-5.md).
 
 ## Verification
 
-With SQL and Redis running, use a dedicated test terminal. Tests create and drop isolated pairs of databases and run real HTTP hosts on ephemeral ports. No running application containers are needed.
+With SQL, Redis and RabbitMQ running, use a dedicated test terminal. Tests create and drop isolated pairs of databases and run real HTTP hosts on ephemeral ports. No running application containers are needed.
 
 ```powershell
 . .\local.ps1 Admin
 dotnet test OrderFlow.slnx -c Release
 ```
+
+For the additional isolated broker outage exercise run `pwsh -File tests/broker-restart.ps1` after a Release build. See [Stage 6](docs/stage-6.md) for delivery guarantees and recovery.
 
 ## Earlier stages
 

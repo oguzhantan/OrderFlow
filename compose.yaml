@@ -1,5 +1,21 @@
 name: orderflow
 services:
+  rabbitmq:
+    image: rabbitmq:4-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: orderflow
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:?Run local.ps1 first}
+    ports:
+      - "127.0.0.1:${AMQP_PORT:-15673}:5672"
+      - "127.0.0.1:${RABBIT_UI_PORT:-15672}:15672"
+    volumes:
+      - rabbit-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
   orders:
     profiles: [apps]
     build:
@@ -14,6 +30,9 @@ services:
       ConnectionStrings__Redis: redis:6379
       ProductCache__ServerIdentity: "127.0.0.1,14335"
       Payments__Url: http://payments:8080/
+      Rabbit__Host: rabbitmq
+      Rabbit__Port: 5672
+      Rabbit__Password: ${RABBIT_PASSWORD}
       Payments__Token: ${PAYMENT_TOKEN}
   payments:
     profiles: [apps]
@@ -25,6 +44,9 @@ services:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__Payments: "Server=sql;Database=OrderFlowPayments;User ID=OrderFlowPaymentsApp;Password=${PAYMENTS_PASSWORD};Encrypt=True;TrustServerCertificate=True"
       PaymentProvider__Url: http://simulator:8080/
+      Rabbit__Host: rabbitmq
+      Rabbit__Port: 5672
+      Rabbit__Password: ${RABBIT_PASSWORD}
       Payments__Token: ${PAYMENT_TOKEN}
   simulator:
     profiles: [apps]
@@ -62,4 +84,5 @@ services:
       timeout: 5s
       retries: 30
 volumes:
+  rabbit-data:
   data:
