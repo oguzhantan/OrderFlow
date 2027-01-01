@@ -1,5 +1,41 @@
 name: orderflow
 services:
+  orders:
+    profiles: [apps]
+    build:
+      context: .
+      args: { PROJECT: src/OrderFlow.Api }
+    command: ["OrderFlow.Api.dll"]
+    ports: ["127.0.0.1:${ORDER_PORT:-5276}:8080"]
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Orders: "Server=sql;Database=OrderFlowOrders;User ID=OrderFlowOrdersApp;Password=${ORDERS_PASSWORD};Encrypt=True;TrustServerCertificate=True"
+      ConnectionStrings__Redis: redis:6379
+      ProductCache__ServerIdentity: "127.0.0.1,14335"
+      Payments__Url: http://payments:8080/
+      Payments__Token: ${PAYMENT_TOKEN}
+  payments:
+    profiles: [apps]
+    build:
+      context: .
+      args: { PROJECT: src/OrderFlow.Payments }
+    command: ["OrderFlow.Payments.dll"]
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Payments: "Server=sql;Database=OrderFlowPayments;User ID=OrderFlowPaymentsApp;Password=${PAYMENTS_PASSWORD};Encrypt=True;TrustServerCertificate=True"
+      PaymentProvider__Url: http://simulator:8080/
+      Payments__Token: ${PAYMENT_TOKEN}
+  simulator:
+    profiles: [apps]
+    build:
+      context: .
+      args: { PROJECT: tools/OrderFlow.PaymentSimulator }
+    command: ["OrderFlow.PaymentSimulator.dll"]
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+    volumes:
+      - ./tools/OrderFlow.PaymentSimulator/.payment-ledger:/app/.payment-ledger
   redis:
     image: redis:7.4-alpine
     ports:

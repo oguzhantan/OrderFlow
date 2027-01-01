@@ -1,5 +1,7 @@
 # Stage 4 — Payment reliability
 
+> Historical guide. For Stage 5 use the [two-service setup](stage-5.md). Payment Service now owns the provider adapter, circuit breaker and payment database. The scenario table still applies.
+
 Run `dotnet run --project tools/OrderFlow.PaymentSimulator` from the repository root in its own terminal. Then follow the [API startup instructions](../README.md). Use the existing orders HTTP file with a fresh order for each scenario. The simulator listens on 127.0.0.1:5287. The API accepts a loopback HTTP override via `PaymentProvider__Url`. No payment credentials are involved.
 
 ```mermaid

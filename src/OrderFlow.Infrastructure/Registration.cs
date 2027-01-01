@@ -5,16 +5,42 @@ using OrderFlow.Application;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
+using Microsoft.Extensions.Http.Resilience;
+using Polly;
 
 namespace OrderFlow.Infrastructure;
 
 public static class Registration
 {
+    public static IServiceCollection AddPaymentsClient(this IServiceCollection services, IConfiguration config)
+    {
+        services.AddHttpClient<IPaymentClient, PaymentClient>(client =>
+        {
+            var url = new Uri(config["Payments:Url"] ?? "http://127.0.0.1:5288/");
+            if (url.Scheme != "http" || (!url.IsLoopback && url.Host != "payments"))
+                throw new InvalidOperationException("Unsupported internal payment endpoint.");
+            client.BaseAddress = url;
+            client.Timeout = TimeSpan.FromSeconds(8);
+            client.DefaultRequestHeaders.Add("X-OrderFlow-Key", config["Payments:Token"]
+                ?? throw new InvalidOperationException("Configure Payments__Token."));
+        })
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false, UseProxy = false, PooledConnectionLifetime = TimeSpan.FromSeconds(30)
+        })
+        .AddResilienceHandler("payments", pipeline => pipeline.AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions
+        {
+            MinimumThroughput = 8, FailureRatio = 0.75, SamplingDuration = TimeSpan.FromSeconds(30),
+            BreakDuration = TimeSpan.FromSeconds(5)
+        }));
+        return services;
+    }
+
     public static IServiceCollection AddOrderFlowSql(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddDbContext<OrderFlowDb>(options =>
-            options.UseSqlServer(configuration.GetConnectionString("OrderFlow")
-                ?? throw new InvalidOperationException("Configure ConnectionStrings__OrderFlow.")));
+            options.UseSqlServer(configuration.GetConnectionString("Orders")
+                ?? throw new InvalidOperationException("Configure ConnectionStrings__Orders.")));
         services.AddScoped<IProductStore, ProductStore>();
         services.AddScoped<IOrderStore, OrderStore>();
         var mode = configuration["ProductCache:Mode"] ?? "Off";
@@ -39,8 +65,9 @@ public static class Registration
         }
         services.AddSingleton<IProductCache>(sp =>
         {
-            var sql = new SqlConnectionStringBuilder(configuration.GetConnectionString("OrderFlow"));
-            return new ProductCache(TimeSpan.FromSeconds(seconds), $"orderflow:v1:{sql.DataSource}:{sql.InitialCatalog}:product:",
+            var sql = new SqlConnectionStringBuilder(configuration.GetConnectionString("Orders"));
+            var server = configuration["ProductCache:ServerIdentity"] ?? sql.DataSource;
+            return new ProductCache(TimeSpan.FromSeconds(seconds), $"orderflow:v1:{server}:{sql.InitialCatalog}:product:",
                 sp.GetRequiredService<ILogger<ProductCache>>(), mode == "Redis" ? sp.GetRequiredService<IConnectionMultiplexer>() : null);
         });
         return services;

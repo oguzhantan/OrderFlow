@@ -5,12 +5,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
-using OrderFlow.Application;
 using Polly;
 using Polly.CircuitBreaker;
 using Polly.Timeout;
 
-namespace OrderFlow.Infrastructure;
+namespace OrderFlow.Payments;
 
 public static class PaymentRegistration
 {
@@ -19,7 +18,7 @@ public static class PaymentRegistration
         services.AddHttpClient<IPaymentProvider, PaymentProvider>(client =>
         {
             var url = new Uri(configuration["PaymentProvider:Url"] ?? "http://127.0.0.1:5287/");
-            if (!url.IsLoopback || url.Scheme != Uri.UriSchemeHttp)
+            if ((!url.IsLoopback && url.Host != "simulator") || url.Scheme != Uri.UriSchemeHttp)
                 throw new InvalidOperationException("The simulator requires a local HTTP address.");
             client.BaseAddress = url;
             client.Timeout = TimeSpan.FromSeconds(5);

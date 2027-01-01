@@ -102,14 +102,13 @@ public class Order
         return PendingPaymentKey.Value;
     }
 
-    public Payment RecordPayment(Guid key, bool successful)
+    public void RecordPayment(Guid key, bool successful)
     {
         if (PendingPaymentKey != key || Status == OrderStatus.Paid)
             throw new ConflictException("Payment does not match the pending attempt.");
         PendingPaymentKey = null;
         PendingScenario = null;
         if (successful) Status = OrderStatus.Paid;
-        return new Payment(Id, Total, successful);
     }
 }
 
@@ -122,16 +121,4 @@ public class OrderItem
     public int ProductId { get; private set; }
     public int Quantity { get; private set; }
     public decimal UnitPrice { get; private set; }
-}
-
-public class Payment
-{
-    internal Payment(int orderId, decimal amount, bool successful)
-        => (OrderId, Amount, Successful) = (orderId, amount, successful);
-
-    public int Id { get; private set; }
-    public int OrderId { get; private set; }
-    public decimal Amount { get; private set; }
-    public bool Successful { get; private set; }
-    public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
 }

@@ -86,39 +86,6 @@ namespace OrderFlow.Infrastructure.Migrations
                         });
                 });
 
-            modelBuilder.Entity("OrderFlow.Domain.Payment", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<decimal>("Amount")
-                        .HasPrecision(23, 2)
-                        .HasColumnType("decimal(23,2)");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<int>("OrderId")
-                        .HasColumnType("int");
-
-                    b.Property<bool>("Successful")
-                        .HasColumnType("bit");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("OrderId")
-                        .IsUnique()
-                        .HasFilter("[Successful] = 1");
-
-                    b.ToTable("Payments", t =>
-                        {
-                            t.HasCheckConstraint("CK_Payment_Amount", "Amount > 0");
-                        });
-                });
-
             modelBuilder.Entity("OrderFlow.Domain.Product", b =>
                 {
                     b.Property<int>("Id")
@@ -171,15 +138,6 @@ namespace OrderFlow.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("OrderFlow.Domain.Payment", b =>
-                {
-                    b.HasOne("OrderFlow.Domain.Order", null)
-                        .WithMany()
-                        .HasForeignKey("OrderId")
-                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

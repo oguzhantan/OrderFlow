@@ -1,4 +1,3 @@
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using OrderFlow.Application;
 using OrderFlow.Domain;
@@ -55,36 +54,13 @@ internal sealed class OrderStore(OrderFlowDb db) : IOrderStore
         }
     }
 
-    public async Task<List<Payment>?> ListPaymentsAsync(int orderId, CancellationToken ct)
-    {
-        if (!await db.Orders.AnyAsync(o => o.Id == orderId, ct)) return null;
-        return await db.Payments.AsNoTracking().Where(p => p.OrderId == orderId)
-            .OrderBy(p => p.Id).ToListAsync(ct);
-    }
-
-    public async Task ReservePaymentAsync(CancellationToken ct)
+    public async Task SavePaymentStateAsync(CancellationToken ct)
     {
         try
         {
             await db.SaveChangesAsync(ct);
         }
         catch (DbUpdateConcurrencyException)
-        {
-            throw new ConflictException("Another payment attempt changed this order.");
-        }
-    }
-
-    public async Task RecordAsync(Order order, Payment payment, CancellationToken ct)
-    {
-        db.Payments.Add(payment);
-        // Even a failed attempt must compete on the order rowversion.
-        db.Entry(order).Property(o => o.Status).IsModified = true;
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException ||
-            ex.InnerException is SqlException { Number: 2601 or 2627 })
         {
             throw new ConflictException("Another payment attempt changed this order.");
         }

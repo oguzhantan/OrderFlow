@@ -10,7 +10,8 @@ public static class Simulator
     public static WebApplication Build(string directory, int port = 0)
     {
         var builder = WebApplication.CreateSlimBuilder();
-        builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
+        builder.WebHost.UseUrls(port != 0 && Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true"
+            ? "http://+:8080" : $"http://127.0.0.1:{port}");
         builder.Services.AddSingleton(new Ledger(directory));
         var app = builder.Build();
         app.MapPost("/charges", HandleAsync);

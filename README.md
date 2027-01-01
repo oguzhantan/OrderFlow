@@ -1,51 +1,67 @@
 # OrderFlow
 
-OrderFlow is a backend engineering lab for studying how orders, inventory and payments behave under contention. Stage 4 runs a .NET 10 Web API with EF Core, SQL Server, Redis and a local HTTP payment simulator.
+Stage 5 separates ordering and payments into two independently deployable .NET 10 services. Order Service retains the public API, products, inventory, orders and Redis cache. Payment Service owns charge attempts and communicates with the local payment simulator. See [service boundaries and recovery](docs/stage-5.md).
 
-## Run locally
+## Local setup
 
-Use Docker Desktop with Linux containers, the SDK pinned in [global.json](global.json) and PowerShell from the repository root. Starting SQL Server accepts Microsoft's container license terms. Use this configuration only for local development.
+Use PowerShell 7, the SDK pinned by global.json and Docker Desktop with Linux containers. Run from the repository root. Starting SQL Server accepts the Developer edition license terms. This setup is for a trusted local machine only.
 
 ```powershell
-. .\local.ps1
-docker compose up -d --wait
 dotnet tool restore
 dotnet build OrderFlow.slnx
-dotnet ef database update --project src/OrderFlow.Infrastructure --startup-project src/OrderFlow.Api
+pwsh -File setup.ps1
+docker compose --profile apps up -d --build --no-deps orders payments simulator
+```
+
+Setup generates local secrets in ignored `.env`, starts SQL Server and Redis, migrates the two new databases and provisions separate runtime logins. Keep the file with the SQL volume. Never commit it or publish expanded Compose configuration. The legacy OrderFlow database and its payment history remain separate. Stage 5 starts empty. Do not point either new migration set at the old database.
+
+Open [OpenAPI](http://127.0.0.1:5276/openapi/v1.json) or run [the HTTP examples](src/OrderFlow.Api/OrderFlow.Api.http). Only the Order Service application port is published. Stop the application containers with `docker compose --profile apps stop orders payments simulator`. Use `docker compose stop sql redis` when finished with local infrastructure.
+
+### Run with dotnet instead
+
+After setup, stop the application containers. Run each block in its own terminal. Do not start runtime services from an Admin shell.
+
+```powershell
+. .\local.ps1 Order
 dotnet run --project src/OrderFlow.Api --launch-profile http
 ```
 
-For payments, start the local provider in a separate terminal from the repository root with `dotnet run --project tools/OrderFlow.PaymentSimulator`. Keep it running on port 5287. See [Stage 4 reliability](docs/stage-4.md) for timeout, retry, circuit breaker and recovery scenarios. The automated tests start their own simulator.
+```powershell
+. .\local.ps1 Payment
+dotnet run --project src/OrderFlow.Payments
+```
 
-The script generates a random password in the ignored `.env` on first use and exports the connection string for this shell. Run `. .\local.ps1` in each new shell. Keep the file private and retain it with the named volume. Changing it does not rotate the existing SQL login. SQL listens on loopback port 14335. The local setup uses sa and trusts the development server certificate. Never deploy these settings or expose this unauthenticated API publicly.
+```powershell
+dotnet run --project tools/OrderFlow.PaymentSimulator --no-launch-profile
+```
 
-Open [OpenAPI JSON](http://localhost:5276/openapi/v1.json) in Development. Run [the HTTP examples](src/OrderFlow.Api/OrderFlow.Api.http) in order. The optional https profile redirects to port 7008 and requires a trusted certificate. Stop Kestrel with Ctrl+C and both services with `docker compose stop`.
+The local endpoints use ports 5276, 5288 and 5287 respectively. SQL listens on 14335 and Redis on 16379, both on loopback. Local development trusts the SQL server certificate. Redis and the public API have no user authentication. The internal payment endpoint requires the generated service token. Never send card credentials.
 
-## API and persistence
+## Public API
 
-| Method | Route | Behavior |
+| Method | Path | Behavior |
 |---|---|---|
 | POST, GET | /api/products | Create or list products |
-| GET, PUT | /api/products/{id} | Read or replace a product, including absolute stock |
+| GET, PUT | /api/products/{id} | Read or replace, including absolute stock |
 | POST, GET | /api/orders | Reserve stock and create a pending order, or list orders |
 | GET | /api/orders/{id} | Read items and total |
-| POST, GET | /api/orders/{id}/payments | Record a simulated attempt or list attempts |
+| POST, GET | /api/orders/{id}/payments | Request payment or list confirmed attempts |
 
-Use 1–100 distinct product IDs per order and positive integer quantities. Prices have two decimal places at most. The API calculates totals from persisted order item prices. Payment accepts `{"outcome":"failure"}` or `{"outcome":"success"}`. Both create a confirmed attempt (201) when the provider responds. Failed payments keep stock reserved and allow retries. Never send payment credentials.
-
-Controllers call application services. Domain entities enforce stock and payment rules. SQL adapters share a request-scoped DbContext. See the [Stage 2 architecture](docs/stage-2.md) for dependencies and transaction boundaries. Payment reserves its idempotency key before HTTP and commits the confirmed result separately. An unknown result returns 503. Check payment history and retry the same outcome. SQL rowversion detects overlapping writes. A filtered unique index allows one successful payment per order. ProblemDetails distinguishes invalid input (400), missing records (404), conflicts (409) and unexpected failures (500). Refresh state before retrying a conflict. Product PUT requires the base64 version from the latest product response. Missing versions return 400 and stale versions return 409. Reload the product and reconcile stock before resubmitting. The API accepts only localhost and loopback Host values by default. Lists are unpaginated at this stage.
-
-## Product cache
-
-GET /api/products/{id} uses Redis by default. The Compose setup includes a disposable, unauthenticated Redis instance bound to loopback port 16379. Use only on a trusted local machine. Set `$env:ProductCache__Mode` to `Memory` or `Off` before startup to compare alternatives. All write decisions and product lists use SQL. See [Stage 3 cache design](docs/stage-3.md) and [Release comparison](perf/stage-3.md).
+Use 1–100 distinct products and positive quantities. Prices have at most two decimal places. Product PUT requires the latest base64 version. Missing versions return 400, stale versions 409. Refresh before retrying. Payment amounts use order item price snapshots. Both `{"outcome":"failure"}` and `{"outcome":"success"}` return 201 when confirmed. A decline retains reserved stock. After an uncertain response, compare the order and payment history, then replay the original POST if still pending. See [failure scenarios](docs/stage-5.md).
 
 ## Verification
 
-With SQL and Redis running, use a separate PowerShell window.
+With SQL and Redis running, use a dedicated test terminal. Tests create and drop isolated pairs of databases and run real HTTP hosts on ephemeral ports. No running application containers are needed.
 
 ```powershell
-. .\local.ps1
-dotnet test OrderFlow.slnx
+. .\local.ps1 Admin
+dotnet test OrderFlow.slnx -c Release
 ```
 
-The xUnit suite migrates a fresh local OrderFlowTest database with a unique suffix and drops only that database on teardown. See the [Stage 1 guide](docs/stage-1.md) for debugging and [baseline instructions](perf/README.md) for the isolated Release run and [measurements](perf/results.md).
+## Earlier stages
+
+- [Transactional inventory](docs/stage-1.md) and [layered architecture](docs/stage-2.md)
+- [Product cache](docs/stage-3.md) and [benchmark procedure](perf/README.md)
+- [Provider resilience](docs/stage-4.md)
+
+Earlier guides describe their respective versions. Use this README for current startup and database commands.

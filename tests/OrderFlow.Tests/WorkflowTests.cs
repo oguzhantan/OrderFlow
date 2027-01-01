@@ -8,6 +8,9 @@ using OrderFlow.Api;
 using OrderFlow.Infrastructure;
 using OrderFlow.Domain;
 using OrderFlow.PaymentSimulator;
+using OrderFlow.Payments;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Builder;
 using static System.Net.HttpStatusCode;
 
 namespace OrderFlow.Tests;
@@ -17,6 +20,9 @@ public class SqlFixture : IAsyncLifetime
     private readonly string database = "OrderFlowTest_" + Guid.NewGuid().ToString("N");
     private readonly WebApplicationFactory<Program> factory;
     private readonly string connection;
+    private readonly string paymentConnection;
+    public string Token { get; } = Guid.NewGuid().ToString("N");
+    public WebApplication PaymentsApp { get; private set; } = null!;
     public HttpClient Client { get; private set; } = null!;
     public string LedgerPath => Path.Combine(AppContext.BaseDirectory, ".payment-ledger", database);
     public Microsoft.AspNetCore.Builder.WebApplication SimulatorApp { get; private set; } = null!;
@@ -24,20 +30,39 @@ public class SqlFixture : IAsyncLifetime
 
     public SqlFixture()
     {
-        var settings = new SqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ConnectionStrings__OrderFlow"));
-        if (settings.DataSource != "127.0.0.1,14335") throw new InvalidOperationException("Run . .\\local.ps1 first.");
+        var settings = new SqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ConnectionStrings__Orders"));
+        if (settings.DataSource != "127.0.0.1,14335" || settings.UserID != "sa")
+            throw new InvalidOperationException("Use . .\\local.ps1 Admin in a dedicated test shell.");
         settings.InitialCatalog = database;
         connection = settings.ConnectionString;
+        settings.InitialCatalog = database + "_Payments";
+        paymentConnection = settings.ConnectionString;
         factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
-            host.UseSetting("ConnectionStrings:OrderFlow", connection)
-                .UseSetting("PaymentProvider:Url", SimulatorApp.Urls.Single())
+            host.UseSetting("ConnectionStrings:Orders", connection)
+                .UseSetting("Payments:Url", PaymentsApp.Urls.Single())
+                .UseSetting("Payments:Token", Token)
                 .UseSetting("ProductCache:Mode", "Off"));
     }
 
     public OrderFlowDb Open() => new(new DbContextOptionsBuilder<OrderFlowDb>().UseSqlServer(connection).Options);
 
-    public WebApplicationFactory<Program> WithProvider(string url) =>
-        factory.WithWebHostBuilder(host => host.UseSetting("PaymentProvider:Url", url));
+    public PaymentDb OpenPayments() => new(new DbContextOptionsBuilder<PaymentDb>().UseSqlServer(paymentConnection).Options);
+
+    public WebApplicationFactory<Program> WithPayments(string url) =>
+        factory.WithWebHostBuilder(host => host.UseSetting("Payments:Url", url));
+
+    public async Task<WebApplication> StartPayments(string? provider = null)
+    {
+        var app = PaymentHost.Build([], builder =>
+        {
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.Configuration["ConnectionStrings:Payments"] = paymentConnection;
+            builder.Configuration["Payments:Token"] = Token;
+            builder.Configuration["PaymentProvider:Url"] = provider ?? SimulatorApp.Urls.Single();
+        });
+        await app.StartAsync();
+        return app;
+    }
 
     public WebApplicationFactory<Program> Cached(string mode, int ttl = 60, string redis = "127.0.0.1:16379") =>
         factory.WithWebHostBuilder(host => host.UseSetting("ProductCache:Mode", mode)
@@ -48,8 +73,11 @@ public class SqlFixture : IAsyncLifetime
     {
         await using var db = Open();
         await db.Database.MigrateAsync();
+        await using var payments = OpenPayments();
+        await payments.Database.MigrateAsync();
         SimulatorApp = Simulator.Build(LedgerPath);
         await SimulatorApp.StartAsync();
+        PaymentsApp = await StartPayments();
         Client = factory.CreateClient();
         using var scope = factory.Services.CreateScope();
         var apiDb = scope.ServiceProvider.GetRequiredService<OrderFlowDb>();
@@ -59,7 +87,11 @@ public class SqlFixture : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await factory.DisposeAsync();
+        if (PaymentsApp is not null) await PaymentsApp.DisposeAsync();
         if (SimulatorApp is not null) await SimulatorApp.DisposeAsync();
+        await using var payments = OpenPayments();
+        if (payments.Database.GetDbConnection().Database == database + "_Payments")
+            await payments.Database.EnsureDeletedAsync();
         await using var db = Open();
         if (db.Database.GetDbConnection().Database == database)
             await db.Database.EnsureDeletedAsync();
@@ -243,23 +275,21 @@ public class WorkflowTests(SqlFixture sql) : IClassFixture<SqlFixture>
     }
 
     [Fact]
-    public async Task InvalidPaymentRollsBackPaidStatus()
+    public async Task InvalidPaymentPreservesUnresolvedOrder()
     {
         var order = await Place();
         await using var db = sql.Open();
         var pending = await db.Orders.Include(o => o.Items).SingleAsync(o => o.Id == order.Id);
         var key = pending.BeginPayment("success");
         await db.SaveChangesAsync();
-        var payment = pending.RecordPayment(key, true);
-        db.Payments.Add(payment);
-        // Inject an invalid SQL value without exposing a public domain setter.
-        db.Entry(payment).Property(p => p.Amount).CurrentValue = 0;
-        await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        await using var payments = sql.OpenPayments();
+        payments.Payments.Add(new Payment { Key = key, OrderId = order.Id, Amount = 0, Scenario = "success" });
+        await Assert.ThrowsAsync<DbUpdateException>(() => payments.SaveChangesAsync());
 
         await using var check = sql.Open();
         Assert.Equal(OrderStatus.PendingPayment, (await check.Orders.FindAsync(order.Id))!.Status);
         Assert.Equal(key, (await check.Orders.FindAsync(order.Id))!.PendingPaymentKey);
-        Assert.False(await check.Payments.AnyAsync(p => p.OrderId == order.Id));
+        Assert.False(await payments.Payments.AnyAsync(p => p.OrderId == order.Id));
     }
 
     [Fact]
@@ -271,7 +301,8 @@ public class WorkflowTests(SqlFixture sql) : IClassFixture<SqlFixture>
         Assert.Equal(5, results.Count(r => r.StatusCode == Conflict));
         await using var db = sql.Open();
         Assert.Equal(OrderStatus.Paid, (await db.Orders.FindAsync(order.Id))!.Status);
-        Assert.True((await db.Payments.SingleAsync(p => p.OrderId == order.Id)).Successful);
+        await using var payments = sql.OpenPayments();
+        Assert.True((await payments.Payments.SingleAsync(p => p.OrderId == order.Id)).Successful);
     }
 }
 
@@ -302,9 +333,10 @@ public class OrderTests
         var product = new Product("A", 3, 5, true);
         var order = Order.Place([(1, 2)], new Dictionary<int, Product> { [1] = product });
         product.Update("A", 42, 3, true, product.Version);
-        Assert.False(order.RecordPayment(order.BeginPayment("failure"), false).Successful);
+        order.RecordPayment(order.BeginPayment("failure"), false);
         Assert.Equal(OrderStatus.PendingPayment, order.Status);
-        Assert.Equal(6m, order.RecordPayment(order.BeginPayment("success"), true).Amount);
+        Assert.Equal(6m, order.Total);
+        order.RecordPayment(order.BeginPayment("success"), true);
         Assert.Equal(OrderStatus.Paid, order.Status);
         Assert.Throws<ConflictException>(() => order.BeginPayment("failure"));
     }

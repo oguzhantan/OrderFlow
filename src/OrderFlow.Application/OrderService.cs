@@ -8,9 +8,7 @@ public interface IOrderStore
     Task<Order?> FindWithItemsAsync(int id, CancellationToken ct);
     Task<Dictionary<int, Product>> LoadInventoryAsync(int[] ids, CancellationToken ct);
     Task PlaceAsync(Order order, CancellationToken ct);
-    Task<List<Payment>?> ListPaymentsAsync(int orderId, CancellationToken ct);
-    Task RecordAsync(Order order, Payment payment, CancellationToken ct);
-    Task ReservePaymentAsync(CancellationToken ct);
+    Task SavePaymentStateAsync(CancellationToken ct);
 }
 
 public sealed class OrderService(IOrderStore orders, IProductCache cache)

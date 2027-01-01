@@ -4,6 +4,7 @@
     <Project Path="src/OrderFlow.Application/OrderFlow.Application.csproj" />
     <Project Path="src/OrderFlow.Domain/OrderFlow.Domain.csproj" />
     <Project Path="src/OrderFlow.Infrastructure/OrderFlow.Infrastructure.csproj" />
+    <Project Path="src/OrderFlow.Payments/OrderFlow.Payments.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OrderFlow.Tests/OrderFlow.Tests.csproj" />

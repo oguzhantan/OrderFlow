@@ -1,0 +1,12 @@
+**
+!src/
+!src/OrderFlow.*/
+!src/**/*.cs
+!src/**/*.csproj
+!src/OrderFlow.Api/appsettings.json
+!tools/
+!tools/OrderFlow.PaymentSimulator/
+!tools/OrderFlow.PaymentSimulator/*.cs
+!tools/OrderFlow.PaymentSimulator/*.csproj
+**/obj/
+**/bin/
