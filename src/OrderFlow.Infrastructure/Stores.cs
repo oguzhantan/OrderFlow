@@ -1,3 +1,5 @@
+using Microsoft.Data.SqlClient;
+using OrderFlow.Messaging;
 using Microsoft.EntityFrameworkCore;
 using OrderFlow.Application;
 using OrderFlow.Domain;
@@ -31,7 +33,7 @@ internal sealed class ProductStore(OrderFlowDb db) : IProductStore
     }
 }
 
-internal sealed class OrderStore(OrderFlowDb db, EventPublisher events) : IOrderStore
+internal sealed class OrderStore(OrderFlowDb db, Delivery events) : IOrderStore
 {
     public Task<List<Order>> ListAsync(CancellationToken ct) =>
         db.Orders.AsNoTracking().Include(o => o.Items).OrderBy(o => o.Id).ToListAsync(ct);
@@ -44,6 +46,7 @@ internal sealed class OrderStore(OrderFlowDb db, EventPublisher events) : IOrder
 
     public async Task PlaceAsync(Order order, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         db.Orders.Add(order);
         try
         {
@@ -53,20 +56,36 @@ internal sealed class OrderStore(OrderFlowDb db, EventPublisher events) : IOrder
         {
             throw new ConflictException("A product changed. Refresh stock and prices.");
         }
-        events.Publish(BusinessEvent.Created, order.Id, order.Total);
+        events.Enqueue(db, BusinessEvent.Create(BusinessEvent.Created, order.Id, order.Total));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
-    public async Task SavePaymentStateAsync(Order order, CancellationToken ct)
+    public async Task<bool> ReceiveAsync(string messageId, CancellationToken ct)
     {
+        if (await db.Set<InboxEntry>().AnyAsync(x => x.MessageId == messageId, ct)) return false;
+        db.Add(new InboxEntry { MessageId = messageId });
+        return true;
+    }
+
+    public async Task SavePaymentStateAsync(Order order, CancellationToken ct, bool enqueue = false)
+    {
+        if (enqueue)
+            events.Enqueue(db, new PaymentRequested(order.PendingPaymentKey!.Value, order.Id,
+                order.Total, order.PendingScenario!));
+        if (order.Status == OrderStatus.Paid && db.Entry(order).Property(o => o.Status).IsModified)
+            events.Enqueue(db, BusinessEvent.Create(BusinessEvent.Paid, order.Id, order.Total));
         try
         {
             await db.SaveChangesAsync(ct);
         }
         catch (DbUpdateConcurrencyException)
         {
-            throw new ConflictException("Another payment attempt changed this order.");
+            throw new ConflictException("Order or inventory changed. Refresh before retrying.");
         }
-        if (order.Status == OrderStatus.Paid)
-            events.Publish(BusinessEvent.Paid, order.Id, order.Total);
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 1205 or 2601 or 2627 })
+        {
+            throw new ConflictException("Concurrent order change. Reload the current state.");
+        }
     }
 }

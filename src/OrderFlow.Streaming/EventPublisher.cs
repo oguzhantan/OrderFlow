@@ -30,27 +30,16 @@ public sealed class EventPublisher : IDisposable
         }).SetErrorHandler((_, error) => log.LogWarning("Kafka producer: {Error}", error.Code)).Build();
     }
 
-    // Called only after SQL commit. Produce enqueues locally and never waits for a broker ACK.
-    public void Publish(string type, int orderId, decimal amount)
+    public async Task PublishAsync(BusinessEvent data, CancellationToken ct)
     {
-        if (producer is null) return;
-        var data = BusinessEvent.Create(type, orderId, amount);
-        try
+        if (producer is null) throw new InvalidOperationException("Kafka is disabled.");
+        var report = await producer.ProduceAsync(topic, new Message<string, string>
         {
-            producer.Produce(topic, new Message<string, string>
-            {
-                Key = BusinessEvent.Key(orderId),
-                Value = JsonSerializer.Serialize(data)
-            }, report =>
-            {
-                if (report.Error.IsError)
-                    log.LogWarning("Event {Id} delivery failed: {Code}", data.EventId, report.Error.Code);
-            });
-        }
-        catch (KafkaException ex)
-        {
-            log.LogWarning("Event {Id} rejected locally: {Code}", data.EventId, ex.Error.Code);
-        }
+            Key = BusinessEvent.Key(data.OrderId),
+            Value = JsonSerializer.Serialize(data)
+        }, ct);
+        if (report.Status != PersistenceStatus.Persisted)
+            throw new InvalidOperationException("Kafka did not confirm persistence.");
     }
 
     public void Dispose()

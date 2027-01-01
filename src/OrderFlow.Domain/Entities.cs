@@ -38,10 +38,17 @@ public class Product
         IsActive = isActive;
     }
 
+    internal void Restore(int quantity)
+    {
+        if (StockQuantity > int.MaxValue - quantity)
+            throw new ConflictException("Stock capacity exceeded.");
+        StockQuantity += quantity;
+    }
+
     internal void Reserve(int quantity) => StockQuantity -= quantity;
 }
 
-public enum OrderStatus { PendingPayment, Paid }
+public enum OrderStatus { PendingPayment, Paid, Cancelled }
 
 public class Order
 {
@@ -52,6 +59,9 @@ public class Order
     public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
     public OrderStatus Status { get; private set; }
     public Guid? PendingPaymentKey { get; private set; }
+    public DateTime? ReconcileAt { get; private set; }
+    public bool PaymentQueued { get; private set; }
+    public Guid? LastDeclinedKey { get; private set; }
     public string? PendingScenario { get; private set; }
     public IReadOnlyCollection<OrderItem> Items => _items.AsReadOnly();
     public decimal Total => _items.Sum(i => i.UnitPrice * i.Quantity);
@@ -84,8 +94,25 @@ public class Order
         return order;
     }
 
+    public void Cancel(IReadOnlyDictionary<int, Product> inventory)
+    {
+        if (Status == OrderStatus.Cancelled) return;
+        if (Status != OrderStatus.PendingPayment || PendingPaymentKey != null)
+            throw new ConflictException("Cannot cancel a paid or unresolved order.");
+        if (_items.Count == 0) throw new InvalidOperationException("Load items before cancellation.");
+        foreach (var line in _items) inventory[line.ProductId].Restore(line.Quantity);
+        Status = OrderStatus.Cancelled;
+    }
+
+    public void MarkQueued()
+    {
+        if (PendingPaymentKey == null) throw new InvalidOperationException();
+        PaymentQueued = true;
+    }
+
     public Guid BeginPayment(string scenario)
     {
+        if (Status == OrderStatus.Cancelled) throw new ConflictException("Order cancelled.");
         if (Status == OrderStatus.Paid)
             throw new ConflictException("Order already paid.");
         if (_items.Count == 0)
@@ -97,6 +124,7 @@ public class Order
             return key;
         }
 
+        ReconcileAt = DateTime.UtcNow.AddSeconds(60);
         PendingScenario = scenario;
         PendingPaymentKey = Guid.NewGuid();
         return PendingPaymentKey.Value;
@@ -106,6 +134,9 @@ public class Order
     {
         if (PendingPaymentKey != key || Status == OrderStatus.Paid)
             throw new ConflictException("Payment does not match the pending attempt.");
+        if (!successful) LastDeclinedKey = key;
+        ReconcileAt = null;
+        PaymentQueued = false;
         PendingPaymentKey = null;
         PendingScenario = null;
         if (successful) Status = OrderStatus.Paid;

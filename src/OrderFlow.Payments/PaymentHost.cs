@@ -22,6 +22,7 @@ public static class PaymentHost
         builder.Services.AddScoped<PaymentProcessor>();
         builder.Services.AddSingleton<EventPublisher>();
         builder.Services.AddPaymentMessaging<PaymentRequestHandler>(Inbox.Requests);
+        builder.Services.AddHostedService<OutboxPublisher<PaymentDb>>();
         builder.Services.AddProblemDetails();
         var app = builder.Build();
         var secret = config["Payments:Token"];

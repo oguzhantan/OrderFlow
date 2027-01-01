@@ -1,3 +1,4 @@
+using OrderFlow.Messaging;
 using Microsoft.EntityFrameworkCore;
 
 namespace OrderFlow.Payments;
@@ -8,6 +9,7 @@ public sealed class PaymentDb(DbContextOptions<PaymentDb> options) : DbContext(o
 
     protected override void OnModelCreating(ModelBuilder model)
     {
+        OutboxEntry.Configure(model);
         var payment = model.Entity<Payment>();
         payment.HasIndex(p => p.Key).IsUnique();
         // At most one unresolved or approved charge per order, including across replicas.

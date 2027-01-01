@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Hosting;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -43,7 +45,13 @@ public class SqlFixture : IAsyncLifetime
                 .UseSetting("Payments:Token", Token)
                 .UseSetting("Kafka:BootstrapServers", "")
                 .UseSetting("Rabbit:Enabled", "false")
-                .UseSetting("ProductCache:Mode", "Off"));
+                .UseSetting("ProductCache:Mode", "Off")
+                // This shared client must not recover attempts belonging to a stopped test host.
+                .ConfigureTestServices(services =>
+                {
+                    var registration = services.Single(x => x.ImplementationType == typeof(ReconciliationWorker));
+                    services.Remove(registration);
+                }));
     }
 
     public OrderFlowDb Open() => new(new DbContextOptionsBuilder<OrderFlowDb>().UseSqlServer(connection).Options);
@@ -51,11 +59,13 @@ public class SqlFixture : IAsyncLifetime
     public PaymentDb OpenPayments() => new(new DbContextOptionsBuilder<PaymentDb>().UseSqlServer(paymentConnection).Options);
 
     public WebApplicationFactory<Program> WithPayments(string url) =>
-        factory.WithWebHostBuilder(host => host.UseSetting("Payments:Url", url));
+        factory.WithWebHostBuilder(host => host.UseSetting("Payments:Url", url)
+            .ConfigureTestServices(services => services.AddHostedService<ReconciliationWorker>()));
 
     public WebApplicationFactory<Program> WithBroker(string prefix, int port) =>
         factory.WithWebHostBuilder(host => host.UseSetting("Rabbit:Enabled", "true")
-            .UseSetting("Rabbit:Prefix", prefix).UseSetting("Rabbit:Port", port.ToString()));
+            .UseSetting("Rabbit:Prefix", prefix).UseSetting("Rabbit:Port", port.ToString())
+            .ConfigureTestServices(services => services.AddHostedService<ReconciliationWorker>()));
 
     public async Task<WebApplication> StartPayments(string? provider = null, string? prefix = null,
         string? kafka = null, string? topic = null)

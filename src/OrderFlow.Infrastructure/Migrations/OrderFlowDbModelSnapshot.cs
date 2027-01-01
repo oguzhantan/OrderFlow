@@ -33,12 +33,21 @@ namespace OrderFlow.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<Guid?>("LastDeclinedKey")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("PaymentQueued")
+                        .HasColumnType("bit");
+
                     b.Property<Guid?>("PendingPaymentKey")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("PendingScenario")
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime?>("ReconcileAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -53,11 +62,14 @@ namespace OrderFlow.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ReconcileAt")
+                        .HasFilter("[PendingPaymentKey] IS NOT NULL");
+
                     b.ToTable("Orders", t =>
                         {
                             t.HasCheckConstraint("CK_Order_PendingPayment", "(PendingPaymentKey IS NULL AND PendingScenario IS NULL) OR (PendingPaymentKey IS NOT NULL AND PendingScenario IS NOT NULL AND Status = 'PendingPayment')");
 
-                            t.HasCheckConstraint("CK_Order_Status", "Status IN ('PendingPayment','Paid')");
+                            t.HasCheckConstraint("CK_Order_Status", "Status IN ('PendingPayment','Paid','Cancelled')");
                         });
                 });
 
@@ -124,6 +136,76 @@ namespace OrderFlow.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("CK_Product_Values", "Price > 0 AND StockQuantity >= 0 AND LEN(TRIM(Name)) > 0");
                         });
+                });
+
+            modelBuilder.Entity("OrderFlow.Messaging.InboxEntry", b =>
+                {
+                    b.Property<string>("MessageId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("ProcessedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("MessageId");
+
+                    b.ToTable("Inbox", (string)null);
+                });
+
+            modelBuilder.Entity("OrderFlow.Messaging.OutboxEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Destination")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("nvarchar(260)");
+
+                    b.Property<DateTime>("Due")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("Lease")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("MessageId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("OrderId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Route")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MessageId")
+                        .IsUnique();
+
+                    b.HasIndex("Destination", "Due")
+                        .HasFilter("[PublishedAt] IS NULL");
+
+                    b.HasIndex("Destination", "OrderId", "Id")
+                        .HasFilter("[PublishedAt] IS NULL");
+
+                    b.ToTable("Outbox", (string)null);
                 });
 
             modelBuilder.Entity("OrderFlow.Domain.OrderItem", b =>

@@ -2,7 +2,11 @@ using System.Text.Json;
 
 namespace OrderFlow.Messaging;
 
-public abstract record PaymentMessage(Guid Key, int OrderId, decimal Amount);
+public abstract record PaymentMessage(Guid Key, int OrderId, decimal Amount)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string MessageId => $"{Key:N}:{Routing.Key(this)}";
+}
 public sealed record PaymentRequested(Guid Key, int OrderId, decimal Amount, string Scenario)
     : PaymentMessage(Key, OrderId, Amount);
 public sealed record PaymentSucceeded(Guid Key, int OrderId, decimal Amount)
@@ -12,7 +16,7 @@ public sealed record PaymentFailed(Guid Key, int OrderId, decimal Amount)
 
 public interface IPaymentHandler
 {
-    Task<PaymentMessage?> HandleAsync(PaymentMessage message, CancellationToken ct);
+    Task HandleAsync(PaymentMessage message, CancellationToken ct);
 }
 
 public sealed class BrokerUnavailableException(Exception? inner = null)

@@ -14,6 +14,10 @@ public class OrdersController(OrderService orders) : ControllerBase
     public async Task<ActionResult<OrderResponse>> Get(int id, CancellationToken ct) =>
         await orders.GetAsync(id, ct) is { } order ? OrderResponse.From(order) : NotFound();
 
+    [HttpPost("{id:int}/cancel")]
+    public async Task<ActionResult<OrderResponse>> Cancel(int id, CancellationToken ct) =>
+        await orders.CancelAsync(id, ct) is { } order ? OrderResponse.From(order) : NotFound();
+
     [HttpPost]
     public async Task<ActionResult<OrderResponse>> Create(OrderRequest request, CancellationToken ct)
     {

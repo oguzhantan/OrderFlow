@@ -1,3 +1,4 @@
+using OrderFlow.Messaging;
 using Microsoft.EntityFrameworkCore;
 using OrderFlow.Domain;
 
@@ -10,6 +11,7 @@ public class OrderFlowDb(DbContextOptions<OrderFlowDb> options) : DbContext(opti
 
     protected override void OnModelCreating(ModelBuilder model)
     {
+        OutboxEntry.Configure(model);
         var product = model.Entity<Product>();
         product.Property(p => p.Name).HasMaxLength(150);
         product.Property(p => p.Price).HasPrecision(11, 2);
@@ -19,12 +21,13 @@ public class OrderFlowDb(DbContextOptions<OrderFlowDb> options) : DbContext(opti
 
         var order = model.Entity<Order>();
         order.Property(o => o.Status).HasConversion<string>().HasMaxLength(20);
+        order.HasIndex(o => o.ReconcileAt).HasFilter("[PendingPaymentKey] IS NOT NULL");
         order.Property(o => o.Version).IsRowVersion();
         order.Property(o => o.PendingScenario).HasMaxLength(20);
         order.ToTable(t => t.HasCheckConstraint("CK_Order_PendingPayment",
             "(PendingPaymentKey IS NULL AND PendingScenario IS NULL) OR " +
             "(PendingPaymentKey IS NOT NULL AND PendingScenario IS NOT NULL AND Status = 'PendingPayment')"));
-        order.ToTable(t => t.HasCheckConstraint("CK_Order_Status", "Status IN ('PendingPayment','Paid')"));
+        order.ToTable(t => t.HasCheckConstraint("CK_Order_Status", "Status IN ('PendingPayment','Paid','Cancelled')"));
 
         var item = model.Entity<OrderItem>();
         item.HasKey(i => new { i.OrderId, i.ProductId });

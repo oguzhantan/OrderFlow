@@ -14,6 +14,9 @@ builder.Services.AddPaymentMessaging<PaymentResultHandler>(Inbox.Results);
 builder.Services.AddPaymentsClient(builder.Configuration);
 builder.Services.AddOrderFlowSql(builder.Configuration);
 
+builder.Services.AddHostedService<ReconciliationWorker>();
+builder.Services.AddHostedService<OutboxPublisher<OrderFlowDb>>();
+
 var app = builder.Build();
 app.UseExceptionHandler();
 app.UseStatusCodePages();

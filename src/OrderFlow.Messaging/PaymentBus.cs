@@ -13,6 +13,7 @@ public static class Registration
     public static void AddPaymentMessaging<T>(this IServiceCollection services, Inbox inbox)
         where T : class, IPaymentHandler
     {
+        services.AddSingleton<Delivery>();
         services.AddScoped<IPaymentHandler, T>();
         services.AddSingleton(sp => new Topology(sp.GetRequiredService<IConfiguration>()["Rabbit:Prefix"] ?? "orderflow.v1"));
         services.AddSingleton(sp => new PaymentBus(inbox, sp.GetRequiredService<Topology>(),
@@ -109,13 +110,14 @@ public sealed class PaymentBus(Inbox inbox, Topology topology, IConfiguration co
         var headers = delivery.BasicProperties.Headers;
         int retries = headers?.TryGetValue("attempt", out var value) == true ? value as int? ?? -1 : 0;
         PaymentMessage? message = null;
-        PaymentMessage? result;
         try
         {
             if (retries is < 0 or > 3) throw new InvalidDataException("Invalid retry count.");
             message = Routing.Decode(delivery.RoutingKey, delivery.Body.Span);
+            if (delivery.BasicProperties.MessageId != message.MessageId)
+                throw new InvalidDataException("Message ID does not match routing key and attempt.");
             await using var scope = scopes.CreateAsyncScope();
-            result = await scope.ServiceProvider.GetRequiredService<IPaymentHandler>().HandleAsync(message, ct);
+            await scope.ServiceProvider.GetRequiredService<IPaymentHandler>().HandleAsync(message, ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -132,7 +134,6 @@ public sealed class PaymentBus(Inbox inbox, Topology topology, IConfiguration co
             return;
         }
 
-        if (result != null) await PublishAsync(result, ct);
         await channel.BasicAckAsync(delivery.DeliveryTag, false, ct);
     }
 }

@@ -1,3 +1,4 @@
+using OrderFlow.Infrastructure;
 using System.Net.Http.Json;
 using System.Diagnostics;
 using System.Text.Json;
@@ -94,17 +95,19 @@ public sealed class MessagingTests(SqlFixture sql) : IClassFixture<SqlFixture>, 
     }
 
     [Fact]
-    public async Task MissingBindingCannotReturnAccepted()
+    public async Task MissingBindingLeavesDurableRequestUntilRoutingRecovers()
     {
         await using var orders = sql.WithBroker(prefix, port);
         using var client = orders.CreateClient();
         await Ready(orders.Services);
         var id = await Place();
         await channel.QueueUnbindAsync(Routes.Requests, Routes.Exchange, "payment.requested");
-        Assert.Equal(ServiceUnavailable, (await Queue(client, id)).StatusCode);
-        var key = (await Read(id)).PendingPaymentKey!.Value;
-        await Routes.DeclareAsync(channel, default);
         Assert.Equal(Accepted, (await Queue(client, id)).StatusCode);
+        var key = (await Read(id)).PendingPaymentKey!.Value;
+        await using var db = sql.Open();
+        await Until(() => db.Set<OutboxEntry>().AnyAsync(x => x.OrderId == id && x.Attempts > 0 && x.Lease == null));
+        await Routes.DeclareAsync(channel, default);
+        await Until(async () => await channel.MessageCountAsync(Routes.Requests) == 1);
         Assert.Equal(key, (await Read(id)).PendingPaymentKey);
     }
 
@@ -137,6 +140,8 @@ public sealed class MessagingTests(SqlFixture sql) : IClassFixture<SqlFixture>, 
         var key = (await Read(id)).PendingPaymentKey!.Value;
         Assert.Equal(Accepted, (await Queue(client, id)).StatusCode);
         Assert.Equal(Conflict, (await Queue(client, id, "failure")).StatusCode);
+        await orders.Services.GetRequiredService<PaymentBus>()
+            .PublishAsync(new PaymentRequested(key, id, 10, "success"), default);
         await Until(async () => await channel.MessageCountAsync(Routes.Requests) == 2);
         await using var worker = await sql.StartPayments(prefix: prefix);
         await Until(async () => (await Read(id)).Status == OrderStatus.Paid);
@@ -146,6 +151,12 @@ public sealed class MessagingTests(SqlFixture sql) : IClassFixture<SqlFixture>, 
         Assert.Equal(1, sql.Ledger.Requests(key));
         await using var db = sql.OpenPayments();
         Assert.Single(await db.Payments.Where(p => p.OrderId == id).ToListAsync());
+        Assert.True(await db.Set<InboxEntry>().AnyAsync(x => x.MessageId == new PaymentRequested(key, id, 10, "success").MessageId));
+        await using var orderDb = sql.Open();
+        var result = new PaymentSucceeded(key, id, 10);
+        await orders.Services.GetRequiredService<PaymentBus>().PublishAsync(result, default);
+        Assert.True(await orderDb.Set<InboxEntry>().AnyAsync(x => x.MessageId == result.MessageId));
+        Assert.Single(await orderDb.Set<OutboxEntry>().Where(x => x.OrderId == id && x.Route == "OrderPaid").ToListAsync());
     }
 
     [Fact]
@@ -201,6 +212,7 @@ public sealed class MessagingTests(SqlFixture sql) : IClassFixture<SqlFixture>, 
         int id = await Place();
         Assert.Equal(Accepted, (await Queue(client, id)).StatusCode);
         var key = (await Read(id)).PendingPaymentKey!.Value;
+        await Until(async () => await channel.MessageCountAsync(Routes.Requests) == 1);
         await using (var crashed = await connection.CreateChannelAsync())
         {
             var delivery = await crashed.BasicGetAsync(Routes.Requests, false);
@@ -265,6 +277,30 @@ public sealed class MessagingTests(SqlFixture sql) : IClassFixture<SqlFixture>, 
     }
 
     [Fact]
+    public async Task LostRabbitSuccessRecoveredFromPaymentHistoryWithSameKey()
+    {
+        int id = await Place();
+        await using (var orders = sql.WithBroker(prefix, port))
+        {
+            using var client = orders.CreateClient();
+            Assert.Equal(Accepted, (await Queue(client, id)).StatusCode);
+            await Until(async () => await channel.MessageCountAsync(Routes.Requests) == 1);
+        }
+        var key = (await Read(id)).PendingPaymentKey!.Value;
+        await using var worker = await sql.StartPayments(prefix: prefix);
+        await Until(async () => await channel.MessageCountAsync(Routes.Results) == 1);
+        var lost = await channel.BasicGetAsync(Routes.Results, true);
+        Assert.Equal("payment.succeeded", lost!.RoutingKey);
+        Assert.Equal(key, (await Read(id)).PendingPaymentKey);
+        await using var db = sql.Open();
+        await db.Orders.Where(o => o.Id == id).ExecuteUpdateAsync(s => s.SetProperty(o => o.ReconcileAt, DateTime.UtcNow));
+        await using var replacement = sql.WithBroker(prefix, port);
+        using var resumed = replacement.CreateClient();
+        await Until(async () => (await Read(id)).Status == OrderStatus.Paid);
+        Assert.Equal(1, sql.Ledger.Requests(key));
+    }
+
+    [Fact]
     public async Task ConfirmedRequestSurvivesPublisherRestart()
     {
         int id = await Place();
@@ -297,7 +333,7 @@ public sealed class MessagingTests(SqlFixture sql) : IClassFixture<SqlFixture>, 
             try
             {
                 await Until(() => Task.FromResult(!orders.Services.GetRequiredService<PaymentBus>().Ready));
-                Assert.Equal(ServiceUnavailable, (await Queue(recovered, id)).StatusCode);
+                Assert.Equal(Accepted, (await Queue(recovered, id)).StatusCode);
                 Assert.Equal(key, (await Read(id)).PendingPaymentKey);
             }
             finally { await Control("start_app"); }
@@ -310,17 +346,17 @@ public sealed class MessagingTests(SqlFixture sql) : IClassFixture<SqlFixture>, 
     }
 
     [Fact]
-    public async Task BrokerUnavailableReturns503ThenSameReservationCanBePublished()
+    public async Task BrokerUnavailableAcceptsAndReplaysWithoutAnotherPost()
     {
         int id = await Place();
         await using var offline = sql.WithBroker(prefix, 1);
         using var unavailable = offline.CreateClient();
-        Assert.Equal(ServiceUnavailable, (await Queue(unavailable, id)).StatusCode);
+        Assert.Equal(Accepted, (await Queue(unavailable, id)).StatusCode);
         var key = (await Read(id)).PendingPaymentKey!.Value;
         await using var orders = sql.WithBroker(prefix, port);
         using var client = orders.CreateClient();
         await Ready(orders.Services);
-        Assert.Equal(Accepted, (await Queue(client, id)).StatusCode);
+        await Until(async () => await channel.MessageCountAsync(Routes.Requests) == 1);
         var delivery = await channel.BasicGetAsync(Routes.Requests, true);
         Assert.Equal(key, JsonSerializer.Deserialize<PaymentRequested>(delivery!.Body.Span)!.Key);
     }

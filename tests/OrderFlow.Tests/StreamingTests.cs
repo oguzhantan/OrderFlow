@@ -14,7 +14,7 @@ namespace OrderFlow.Tests;
 
 internal sealed class TestStream : IAsyncDisposable
 {
-    public const string Servers = "127.0.0.1:19092";
+    public static string Servers => Environment.GetEnvironmentVariable("ORDERFLOW_TEST_KAFKA") ?? "127.0.0.1:19092";
     public string Topic { get; } = "test.orderflow." + Guid.NewGuid().ToString("N");
     private readonly IAdminClient admin = new AdminClientBuilder(new AdminClientConfig
     {
@@ -33,7 +33,7 @@ internal sealed class TestStream : IAsyncDisposable
         finally { admin.Dispose(); }
     }
 
-    public List<BusinessEvent> Read(int orderId, int count)
+    public List<BusinessEvent> Read(int orderId, int count, int? distinct = null)
     {
         using var reader = new ConsumerBuilder<string, string>(new ConsumerConfig
         {
@@ -48,7 +48,7 @@ internal sealed class TestStream : IAsyncDisposable
         Assert.Equal(Enumerable.Range(0, count).Select(i => (long)i), records.Select(r => r.Offset.Value));
         Assert.All(records, r => Assert.Equal(BusinessEvent.Key(orderId), r.Message.Key));
         var events = records.Select(r => JsonSerializer.Deserialize<BusinessEvent>(r.Message.Value)!).ToList();
-        Assert.Equal(count, events.Select(e => e.EventId).Distinct().Count());
+        Assert.Equal(distinct ?? count, events.Select(e => e.EventId).Distinct().Count());
         Assert.All(events, e =>
         {
             Assert.Equal(1, e.SchemaVersion);

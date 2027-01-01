@@ -1,6 +1,6 @@
 # OrderFlow
 
-Stage 7 adds [Kafka analytics and replay](docs/stage-7.md). Stage 6 provides [asynchronous RabbitMQ payments](docs/stage-6.md) alongside the synchronous HTTP path between two independently deployable .NET 10 services. Order Service retains the public API, products, inventory, orders and Redis cache. Payment Service owns charge attempts and communicates with the local payment simulator. See [service boundaries and recovery](docs/stage-5.md).
+Stage 8 adds [durable delivery, reconciliation and cancellation](docs/stage-8.md). Stage 7 adds [Kafka analytics and replay](docs/stage-7.md). Stage 6 provides [asynchronous RabbitMQ payments](docs/stage-6.md) alongside the synchronous HTTP path between two independently deployable .NET 10 services. Order Service retains the public API, products, inventory, orders and Redis cache. Payment Service owns charge attempts and communicates with the local payment simulator. See [service boundaries and recovery](docs/stage-5.md).
 
 ## Local setup
 
@@ -13,7 +13,7 @@ pwsh -File setup.ps1
 docker compose --profile apps up -d --build --no-deps orders payments simulator analytics
 ```
 
-Setup generates local secrets in ignored `.env`, starts SQL Server, Redis, RabbitMQ, Kafka and its read-only UI, migrates the two service databases and provisions separate runtime logins. Keep the file with the SQL and RabbitMQ volumes. Never commit it or publish expanded Compose configuration. The legacy OrderFlow database and its payment history remain separate. Stage 7 retains the Stage 5 databases. Do not point either new migration set at the old database.
+Setup generates local secrets in ignored `.env`, starts SQL Server, Redis, RabbitMQ, Kafka and its read-only UI, migrates the two service databases and provisions separate runtime logins. Keep the file with the SQL and RabbitMQ volumes. Never commit it or publish expanded Compose configuration. The legacy OrderFlow database and its payment history remain separate. Stage 8 retains the Stage 5 databases. Do not point either new migration set at the old database.
 
 Open [OpenAPI](http://127.0.0.1:5276/openapi/v1.json) or run [the HTTP examples](src/OrderFlow.Api/OrderFlow.Api.http). Only the Order Service application port is published. Stop the application containers with `docker compose --profile apps stop orders payments simulator analytics`. Use `docker compose stop sql redis rabbitmq kafka-ui kafka` when finished with local infrastructure.
 
@@ -50,9 +50,10 @@ The local endpoints use ports 5276, 5288 and 5287 respectively. SQL listens on 1
 | POST, GET | /api/orders | Reserve stock and create a pending order, or list orders |
 | GET | /api/orders/{id} | Read items and total |
 | POST, GET | /api/orders/{id}/payments | Request payment or list confirmed attempts |
-| POST | /api/orders/{id}/payments/async | Same body, 202 after broker confirmation. Poll order and history for the result. |
+| POST | /api/orders/{id}/cancel | Restore reserved stock once. Paid and unresolved attempts return 409. |
+| POST | /api/orders/{id}/payments/async | Same body, 202 after durable SQL acceptance, including during broker outages. Poll order and history for the result. |
 
-Use 1–100 distinct products and positive quantities. Prices have at most two decimal places. Product PUT requires the latest base64 version. Missing versions return 400, stale versions 409. Refresh before retrying. Payment amounts use order item price snapshots. On the synchronous path both `{"outcome":"failure"}` and `{"outcome":"success"}` return 201 when confirmed. A decline retains reserved stock. After an uncertain response, compare the order and payment history, then replay the original POST if still pending. See [failure scenarios](docs/stage-5.md).
+Use 1–100 distinct products and positive quantities. Prices have at most two decimal places. Product PUT requires the latest base64 version. Missing versions return 400, stale versions 409. Refresh before retrying. Payment amounts use order item price snapshots. On the synchronous path both `{"outcome":"failure"}` and `{"outcome":"success"}` return 201 when confirmed. A decline retains reserved stock. After an uncertain response, compare the order and payment history, while the Order Service retries the pending key automatically. A new POST after a terminal decline starts a new attempt.
 
 ## Verification
 
@@ -63,7 +64,7 @@ With SQL, Redis, RabbitMQ and Kafka running, use a dedicated test terminal. Test
 dotnet test OrderFlow.slnx -c Release
 ```
 
-For the additional isolated broker outage exercise run `pwsh -File tests/broker-restart.ps1` after a Release build. See [Stage 6](docs/stage-6.md) for delivery guarantees and recovery.
+Run `pwsh -File tests/broker-restart.ps1` and `pwsh -File tests/kafka-restart.ps1` in separate processes after a Release build for isolated broker restart tests. See [Stage 8](docs/stage-8.md) for current guarantees.
 
 ## Earlier stages
 

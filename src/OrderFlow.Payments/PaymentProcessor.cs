@@ -1,3 +1,4 @@
+using OrderFlow.Messaging;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using OrderFlow.Streaming;
@@ -19,9 +20,9 @@ public sealed record Receipt(Guid Key, int Id, int OrderId, decimal Amount, bool
 
 internal sealed class ChargeConflictException : Exception;
 
-internal sealed class PaymentProcessor(PaymentDb db, IPaymentProvider provider, EventPublisher events)
+internal sealed class PaymentProcessor(PaymentDb db, IPaymentProvider provider, Delivery events)
 {
-    public async Task<Receipt?> ChargeAsync(ChargeRequest input, CancellationToken ct)
+    public async Task<Receipt?> ChargeAsync(ChargeRequest input, CancellationToken ct, PaymentRequested? request = null)
     {
         if (input.Key == Guid.Empty || input.OrderId <= 0 || input.Amount is <= 0 or >= 1000000000000000000000m ||
             decimal.Round(input.Amount, 2) != input.Amount ||
@@ -47,19 +48,31 @@ internal sealed class PaymentProcessor(PaymentDb db, IPaymentProvider provider, 
 
         if (attempt.OrderId != input.OrderId || attempt.Amount != input.Amount || attempt.Scenario != input.Scenario)
             throw new ChargeConflictException();
-        if (attempt.Successful.HasValue) return Receipt.From(attempt);
+        if (request != null && attempt.Successful.HasValue && await db.Set<InboxEntry>().AnyAsync(x => x.MessageId == request.MessageId, ct))
+            return Receipt.From(attempt);
 
-        // The reservation is committed. No SQL transaction spans the provider call.
-        var result = await provider.ChargeAsync(input.Key, input.OrderId, input.Amount, input.Scenario, ct);
-        if (result == ProviderResult.Unknown) return null;
-        attempt.Confirm(result == ProviderResult.Approved);
+        if (!attempt.Successful.HasValue)
+        {
+            // The provider call uses the durable key outside any SQL transaction.
+            var result = await provider.ChargeAsync(input.Key, input.OrderId, input.Amount, input.Scenario, ct);
+            if (result == ProviderResult.Unknown) return null;
+            attempt.Confirm(result == ProviderResult.Approved);
+            events.Enqueue(db, BusinessEvent.Create(attempt.Successful == true
+                ? BusinessEvent.Succeeded : BusinessEvent.Failed, attempt.OrderId, attempt.Amount));
+        }
+
+        if (request != null)
+        {
+            db.Add(new InboxEntry { MessageId = request.MessageId });
+            events.Enqueue(db, attempt.Successful == true
+                ? new PaymentSucceeded(input.Key, input.OrderId, input.Amount)
+                : new PaymentFailed(input.Key, input.OrderId, input.Amount));
+        }
         try
         {
             await db.SaveChangesAsync(CancellationToken.None);
-            events.Publish(attempt.Successful == true ? BusinessEvent.Succeeded : BusinessEvent.Failed,
-                attempt.OrderId, attempt.Amount);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException) when (request == null)
         {
             await db.Entry(attempt).ReloadAsync(CancellationToken.None);
             if (!attempt.Successful.HasValue) return null;

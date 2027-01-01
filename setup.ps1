@@ -34,7 +34,7 @@ IF USER_ID('$login') IS NULL
 "@
         $null = $command.ExecuteNonQuery()
         $tables = if ($name -eq 'Orders') { 'Products','Orders','OrderItems' } else { 'Payments' }
-        foreach ($table in $tables) {
+        foreach ($table in (@($tables) + @('Outbox','Inbox'))) {
             $command.CommandText = "GRANT SELECT, INSERT, UPDATE ON dbo.[$table] TO [$login]"
             $null = $command.ExecuteNonQuery()
         }
