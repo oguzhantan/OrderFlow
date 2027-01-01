@@ -1,0 +1,118 @@
+namespace OrderFlow.Domain;
+
+public sealed class InvalidInputException(string message) : Exception(message);
+public sealed class ConflictException(string message) : Exception(message);
+public sealed class MissingProductException(int id) : Exception($"Product {id} was not found.");
+
+public class Product
+{
+    private Product() { }
+
+    public Product(string name, decimal price, int stockQuantity, bool isActive)
+        => SetDetails(name, price, stockQuantity, isActive);
+
+    public int Id { get; private set; }
+    public string Name { get; private set; } = "";
+    public decimal Price { get; private set; }
+    public int StockQuantity { get; private set; }
+    public bool IsActive { get; private set; }
+    public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
+    public byte[] Version { get; private set; } = [];
+
+    public void Update(string name, decimal price, int stockQuantity, bool isActive, byte[] version)
+    {
+        if (!Version.SequenceEqual(version))
+            throw new ConflictException("Product changed. Reload before updating.");
+        SetDetails(name, price, stockQuantity, isActive);
+    }
+
+    private void SetDetails(string name, decimal price, int stockQuantity, bool isActive)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 150 ||
+            price is < 0.01m or > 999999999.99m || decimal.Round(price, 2) != price || stockQuantity < 0)
+            throw new InvalidInputException("Invalid product details.");
+
+        Name = name.Trim();
+        Price = price;
+        StockQuantity = stockQuantity;
+        IsActive = isActive;
+    }
+
+    internal void Reserve(int quantity) => StockQuantity -= quantity;
+}
+
+public enum OrderStatus { PendingPayment, Paid }
+
+public class Order
+{
+    private readonly List<OrderItem> _items = [];
+    private Order() { }
+
+    public int Id { get; private set; }
+    public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
+    public OrderStatus Status { get; private set; }
+    public IReadOnlyCollection<OrderItem> Items => _items.AsReadOnly();
+    public decimal Total => _items.Sum(i => i.UnitPrice * i.Quantity);
+    public byte[] Version { get; private set; } = [];
+
+    public static Order Place(IReadOnlyList<(int ProductId, int Quantity)> lines,
+        IReadOnlyDictionary<int, Product> inventory)
+    {
+        if (lines.Count is < 1 or > 100 || lines.Any(l => l.Quantity <= 0))
+            throw new InvalidInputException("Specify 1 to 100 lines with positive quantities.");
+        if (lines.DistinctBy(l => l.ProductId).Count() != lines.Count)
+            throw new InvalidInputException("Each item must specify a distinct product.");
+
+        // Validate the whole reservation before mutating any tracked stock.
+        var order = new Order();
+        var selected = new HashSet<Product>();
+        foreach (var (id, quantity) in lines)
+        {
+            if (!inventory.TryGetValue(id, out var product))
+                throw new MissingProductException(id);
+            if (!selected.Add(product) || (product.Id != 0 && product.Id != id))
+                throw new InvalidOperationException("Inventory must be keyed by product ID.");
+            if (!product.IsActive || quantity > product.StockQuantity)
+                throw new ConflictException($"Product {id} is inactive or has insufficient stock.");
+            order._items.Add(new OrderItem(id, quantity, product.Price));
+        }
+
+        foreach (var item in order._items)
+            inventory[item.ProductId].Reserve(item.Quantity);
+        return order;
+    }
+
+    public Payment RecordPayment(bool successful)
+    {
+        if (Status == OrderStatus.Paid)
+            throw new ConflictException("Order already paid.");
+        if (_items.Count == 0)
+            throw new InvalidOperationException("Load order items before recording payment.");
+
+        if (successful) Status = OrderStatus.Paid;
+        return new Payment(Id, Total, successful);
+    }
+}
+
+public class OrderItem
+{
+    internal OrderItem(int productId, int quantity, decimal unitPrice)
+        => (ProductId, Quantity, UnitPrice) = (productId, quantity, unitPrice);
+
+    public int OrderId { get; private set; }
+    public int ProductId { get; private set; }
+    public int Quantity { get; private set; }
+    public decimal UnitPrice { get; private set; }
+}
+
+public class Payment
+{
+    internal Payment(int orderId, decimal amount, bool successful)
+        => (OrderId, Amount, Successful) = (orderId, amount, successful);
+
+    public int Id { get; private set; }
+    public int OrderId { get; private set; }
+    public decimal Amount { get; private set; }
+    public bool Successful { get; private set; }
+    public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
+}

@@ -1,6 +1,6 @@
 # OrderFlow
 
-OrderFlow is a backend engineering lab for studying how orders, inventory and payments behave under contention. Stage 1 runs as a single .NET 10 Web API with EF Core 10 and SQL Server 2022 Developer.
+OrderFlow is a backend engineering lab for studying how orders, inventory and payments behave under contention. Stage 2 runs as a single .NET 10 Web API with EF Core 10 and SQL Server 2022 Developer.
 
 ## Run locally
 
@@ -11,7 +11,7 @@ Use Docker Desktop with Linux containers, the SDK pinned in [global.json](global
 docker compose up -d --wait
 dotnet tool restore
 dotnet build OrderFlow.slnx
-dotnet ef database update --project src/OrderFlow.Api
+dotnet ef database update --project src/OrderFlow.Infrastructure --startup-project src/OrderFlow.Api
 dotnet run --project src/OrderFlow.Api --launch-profile http
 ```
 
@@ -31,7 +31,7 @@ Open [OpenAPI JSON](http://localhost:5276/openapi/v1.json) in Development. Run [
 
 Use 1–100 distinct product IDs per order and positive integer quantities. Prices have two decimal places at most. The API calculates totals from persisted order item prices. Payment accepts `{"outcome":"failure"}` or `{"outcome":"success"}`. Both create an attempt (201). Failed payments keep stock reserved and allow retries. Never send payment credentials.
 
-Controllers use a request-scoped DbContext. Each write uses one SaveChanges transaction. SQL rowversion detects overlapping writes. A filtered unique index allows one successful payment per order. ProblemDetails distinguishes invalid input (400), missing records (404), conflicts (409) and unexpected failures (500). Refresh state before retrying a conflict. Product PUT requires the base64 version from the latest product response. Missing versions return 400 and stale versions return 409. Reload the product and reconcile stock before resubmitting. The API accepts only localhost and loopback Host values by default. Lists are unpaginated at this stage.
+Controllers call application services. Domain entities enforce stock and payment rules. SQL adapters share a request-scoped DbContext. See the [Stage 2 architecture](docs/stage-2.md) for dependencies and transaction boundaries. Each write uses one SaveChanges transaction. SQL rowversion detects overlapping writes. A filtered unique index allows one successful payment per order. ProblemDetails distinguishes invalid input (400), missing records (404), conflicts (409) and unexpected failures (500). Refresh state before retrying a conflict. Product PUT requires the base64 version from the latest product response. Missing versions return 400 and stale versions return 409. Reload the product and reconcile stock before resubmitting. The API accepts only localhost and loopback Host values by default. Lists are unpaginated at this stage.
 
 ## Verification
 

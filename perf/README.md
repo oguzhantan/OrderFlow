@@ -7,7 +7,7 @@ Use the .NET 10 file-based HttpClient runner to avoid another tool installation.
 $builder['Initial Catalog']='OrderFlowPerf'
 $env:ConnectionStrings__OrderFlow=$builder.ConnectionString
 $env:Logging__LogLevel__Default='Warning'
-dotnet ef database update --project src/OrderFlow.Api
+dotnet ef database update --project src/OrderFlow.Infrastructure --startup-project src/OrderFlow.Api
 dotnet run --project src/OrderFlow.Api -c Release --launch-profile http
 ```
 

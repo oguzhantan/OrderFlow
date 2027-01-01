@@ -1,5 +1,5 @@
 using System.ComponentModel.DataAnnotations;
-using OrderFlow.Api.Domain;
+using OrderFlow.Domain;
 
 namespace OrderFlow.Api;
 

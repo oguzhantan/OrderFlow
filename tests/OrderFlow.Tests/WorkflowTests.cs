@@ -5,8 +5,8 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using OrderFlow.Api;
-using OrderFlow.Api.Data;
-using OrderFlow.Api.Domain;
+using OrderFlow.Infrastructure;
+using OrderFlow.Domain;
 using static System.Net.HttpStatusCode;
 
 namespace OrderFlow.Tests;
@@ -126,6 +126,37 @@ public class WorkflowTests(SqlFixture sql) : IClassFixture<SqlFixture>
     }
 
     [Fact]
+    public async Task MultiLineOrderReservesBothProductsAndChargesSnapshotTotal()
+    {
+        var first = await Product(2);
+        var second = await Product(4);
+        var response = await Buy(new(second.Id, 3), new(first.Id, 2));
+        Assert.Equal(Created, response.StatusCode);
+        var order = await Client.GetFromJsonAsync<OrderResponse>(response.Headers.Location!);
+        Assert.Equal("PendingPayment", order!.Status);
+        Assert.Equal(new[] { first.Id, second.Id }, order.Items.Select(i => i.ProductId));
+        Assert.Equal(51.25m, order.Total);
+        var payment = await Pay(order.Id);
+        Assert.Equal(Created, payment.StatusCode);
+        Assert.Equal(order.Total, (await payment.Content.ReadFromJsonAsync<PaymentResponse>())!.Amount);
+        await using var db = sql.Open();
+        Assert.Equal(0, (await db.Products.FindAsync(first.Id))!.StockQuantity);
+        Assert.Equal(1, (await db.Products.FindAsync(second.Id))!.StockQuantity);
+    }
+
+    [Fact]
+    public async Task MissingResourcesReturnProblemDetails()
+    {
+        foreach (var url in new[] { "/api/products/0", "/api/orders/0", "/api/orders/0/payments" })
+        {
+            var response = await Client.GetAsync(url);
+            Assert.Equal(NotFound, response.StatusCode);
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        }
+        Assert.Equal(NotFound, (await Pay(0)).StatusCode);
+    }
+
+    [Fact]
     public async Task InvalidLinesLeaveStockAndOrdersUntouched()
     {
         var p = await Product();
@@ -138,6 +169,9 @@ public class WorkflowTests(SqlFixture sql) : IClassFixture<SqlFixture>
         Assert.Equal(NotFound, (await Buy(new ItemRequest(int.MaxValue, 1))).StatusCode);
         Assert.Equal(Conflict, (await Buy(new(p.Id, 1), new(inactive.Id, 1))).StatusCode);
         Assert.Equal(Conflict, (await Buy(new ItemRequest(p.Id, 6))).StatusCode);
+        var mixed = await Buy(new(p.Id, 6), new(int.MaxValue, 1));
+        Assert.Equal(Conflict, mixed.StatusCode);
+        Assert.Equal("application/problem+json", mixed.Content.Headers.ContentType?.MediaType);
         Assert.Equal(count, await db.Orders.CountAsync());
         Assert.Equal(5, (await db.Products.FindAsync(p.Id))!.StockQuantity);
     }
@@ -148,9 +182,13 @@ public class WorkflowTests(SqlFixture sql) : IClassFixture<SqlFixture>
         var a = await Product();
         var b = await Product();
         await using var stale = sql.Open();
-        (await stale.Products.FindAsync(a.Id))!.StockQuantity--;
-        (await stale.Products.FindAsync(b.Id))!.StockQuantity--;
-        stale.Orders.Add(new Order { Items = [new() { ProductId = b.Id, Quantity = 1, UnitPrice = b.Price }] });
+        var first = (await stale.Products.FindAsync(a.Id))!;
+        var second = (await stale.Products.FindAsync(b.Id))!;
+        stale.Orders.Add(Order.Place([(a.Id, 1), (b.Id, 1)], new Dictionary<int, Product>
+        {
+            [a.Id] = first,
+            [b.Id] = second
+        }));
         (await Buy(new ItemRequest(b.Id, 1))).EnsureSuccessStatusCode();
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => stale.SaveChangesAsync());
         await using var check = sql.Open();
@@ -192,8 +230,11 @@ public class WorkflowTests(SqlFixture sql) : IClassFixture<SqlFixture>
     {
         var order = await Place();
         await using var db = sql.Open();
-        (await db.Orders.FindAsync(order.Id))!.Status = OrderStatus.Paid;
-        db.Payments.Add(new Payment { OrderId = order.Id, Successful = true, Amount = 0 });
+        var pending = await db.Orders.Include(o => o.Items).SingleAsync(o => o.Id == order.Id);
+        var payment = pending.RecordPayment(true);
+        db.Payments.Add(payment);
+        // Inject an invalid SQL value without exposing a public domain setter.
+        db.Entry(payment).Property(p => p.Amount).CurrentValue = 0;
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
 
         await using var check = sql.Open();
@@ -219,7 +260,32 @@ public class OrderTests
     [Fact]
     public void TotalUsesAllLineQuantitiesAndSnapshotPrices()
     {
-        var order = new Order { Items = [new() { Quantity = 3, UnitPrice = 1.25m }, new() { Quantity = 2, UnitPrice = 2m }] };
+        var first = new Product("A", 1.25m, 3, true);
+        var second = new Product("B", 2m, 2, true);
+        var order = Order.Place([(1, 3), (2, 2)], new Dictionary<int, Product> { [1] = first, [2] = second });
         Assert.Equal(7.75m, order.Total);
+    }
+
+    [Fact]
+    public void RejectedReservationDoesNotMutateEarlierLines()
+    {
+        var stock = new Dictionary<int, Product> { [1] = new("A", 1, 3, true), [2] = new("B", 2, 0, true) };
+        Assert.Throws<ConflictException>(() => Order.Place([(1, 2), (2, 1)], stock));
+        Assert.Throws<InvalidInputException>(() => Order.Place([(1, 2), (1, 2)], stock));
+        Assert.Throws<MissingProductException>(() => Order.Place([(1, 1), (3, 1)], stock));
+        Assert.Equal(3, stock[1].StockQuantity);
+    }
+
+    [Fact]
+    public void RetryUsesOriginalPriceAndPaidOrderRejectsFurtherAttempts()
+    {
+        var product = new Product("A", 3, 5, true);
+        var order = Order.Place([(1, 2)], new Dictionary<int, Product> { [1] = product });
+        product.Update("A", 42, 3, true, product.Version);
+        Assert.False(order.RecordPayment(false).Successful);
+        Assert.Equal(OrderStatus.PendingPayment, order.Status);
+        Assert.Equal(6m, order.RecordPayment(true).Amount);
+        Assert.Equal(OrderStatus.Paid, order.Status);
+        Assert.Throws<ConflictException>(() => order.RecordPayment(false));
     }
 }

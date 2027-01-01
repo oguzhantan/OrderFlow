@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
-using OrderFlow.Api.Domain;
+using OrderFlow.Domain;
 
-namespace OrderFlow.Api.Data;
+namespace OrderFlow.Infrastructure;
 
 public class OrderFlowDb(DbContextOptions<OrderFlowDb> options) : DbContext(options)
 {

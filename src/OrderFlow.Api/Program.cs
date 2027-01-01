@@ -1,13 +1,14 @@
-using Microsoft.EntityFrameworkCore;
-using OrderFlow.Api.Data;
+using OrderFlow.Api;
+using OrderFlow.Application;
+using OrderFlow.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddControllers();
+builder.Services.AddControllers(options => options.Filters.Add<BusinessErrorFilter>());
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
-builder.Services.AddDbContext<OrderFlowDb>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("OrderFlow")
-        ?? throw new InvalidOperationException("Configure ConnectionStrings__OrderFlow.")));
+builder.Services.AddScoped<ProductService>();
+builder.Services.AddScoped<OrderService>();
+builder.Services.AddOrderFlowSql(builder.Configuration);
 
 var app = builder.Build();
 app.UseExceptionHandler();

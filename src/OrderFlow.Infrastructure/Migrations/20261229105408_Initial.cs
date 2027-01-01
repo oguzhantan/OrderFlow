@@ -1,9 +1,9 @@
-﻿using System;
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace OrderFlow.Api.Migrations
+namespace OrderFlow.Infrastructure.Migrations
 {
     /// <inheritdoc />
     public partial class Initial : Migration
