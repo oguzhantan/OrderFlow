@@ -1,3 +1,4 @@
+using OrderFlow.Telemetry;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -37,13 +38,26 @@ public static class PaymentRegistration
             });
             pipeline.AddRetry(new HttpRetryStrategyOptions
             {
+                OnRetry = _ =>
+                {
+                    Signals.Count("provider_retry");
+                    return default;
+                },
                 MaxRetryAttempts = 2,
                 Delay = TimeSpan.FromMilliseconds(100),
                 BackoffType = DelayBackoffType.Exponential,
                 UseJitter = true,
                 ShouldRetryAfterHeader = false
             });
-            pipeline.AddTimeout(TimeSpan.FromMilliseconds(750));
+            pipeline.AddTimeout(new TimeoutStrategyOptions
+            {
+                Timeout = TimeSpan.FromMilliseconds(750),
+                OnTimeout = _ =>
+                {
+                    Signals.Count("provider_timeout");
+                    return default;
+                }
+            });
         });
         return services;
     }

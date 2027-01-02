@@ -1,3 +1,6 @@
+using OrderFlow.Telemetry;
+using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,6 +39,7 @@ public sealed class PaymentBus(Inbox inbox, Topology topology, IConfiguration co
     private async Task SendAsync(string exchange, string route, Guid key, int retries, ReadOnlyMemory<byte> body,
         CancellationToken ct)
     {
+        using var producer = Signals.Spans.StartActivity("rabbitmq.publish", ActivityKind.Producer);
         var active = connection;
         if (active is not { IsOpen: true }) throw new BrokerUnavailableException();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -49,10 +53,13 @@ public sealed class PaymentBus(Inbox inbox, Topology topology, IConfiguration co
                 Persistent = true, ContentType = "application/json", MessageId = $"{key:N}:{route}",
                 CorrelationId = key.ToString("N"), Headers = new Dictionary<string, object?> { ["attempt"] = retries }
             };
+            if (Activity.Current?.Id is { } parent) properties.Headers!["traceparent"] = Encoding.UTF8.GetBytes(parent);
+            if (Activity.Current?.TraceStateString is { } state) properties.Headers!["tracestate"] = Encoding.UTF8.GetBytes(state);
             await channel.BasicPublishAsync(exchange, route, mandatory: true, properties, body, timeout.Token);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
+            producer?.SetStatus(ActivityStatusCode.Error);
             throw new BrokerUnavailableException(ex);
         }
     }
@@ -85,10 +92,10 @@ public sealed class PaymentBus(Inbox inbox, Topology topology, IConfiguration co
                     {
                         await ProcessAsync(channel, delivery, stoppingToken);
                     }
-                    catch (Exception ex)
+                    catch (Exception)
                     {
                         // Closing the consumer channel returns the unacknowledged delivery to RabbitMQ.
-                        logger.LogWarning(ex, "Delivery interrupted. Reconnecting {Inbox}.", inbox);
+                        logger.LogWarning("Delivery interrupted. Reconnecting {Inbox}.", inbox);
                         lost.TrySetResult();
                     }
                 };
@@ -98,7 +105,7 @@ public sealed class PaymentBus(Inbox inbox, Topology topology, IConfiguration co
                 await lost.Task.WaitAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
-            catch (Exception ex) { logger.LogWarning(ex, "RabbitMQ unavailable for {Inbox}.", inbox); }
+            catch (Exception) { logger.LogWarning("RabbitMQ unavailable for {Inbox}.", inbox); }
             finally { connection = null; }
 
             await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
@@ -108,6 +115,9 @@ public sealed class PaymentBus(Inbox inbox, Topology topology, IConfiguration co
     private async Task ProcessAsync(IChannel channel, BasicDeliverEventArgs delivery, CancellationToken ct)
     {
         var headers = delivery.BasicProperties.Headers;
+        string? Header(string key) => headers?.TryGetValue(key, out var bytes) == true && bytes is byte[] raw
+            ? Encoding.UTF8.GetString(raw) : null;
+        using var span = Signals.Resume("rabbitmq.process", ActivityKind.Consumer, Header("traceparent"), Header("tracestate"));
         int retries = headers?.TryGetValue("attempt", out var value) == true ? value as int? ?? -1 : 0;
         PaymentMessage? message = null;
         try
@@ -116,24 +126,29 @@ public sealed class PaymentBus(Inbox inbox, Topology topology, IConfiguration co
             message = Routing.Decode(delivery.RoutingKey, delivery.Body.Span);
             if (delivery.BasicProperties.MessageId != message.MessageId)
                 throw new InvalidDataException("Message ID does not match routing key and attempt.");
+            Signals.Identify(message.OrderId, message.MessageId);
             await using var scope = scopes.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<IPaymentHandler>().HandleAsync(message, ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
+            Signals.Count("rabbit_error");
+            span?.SetStatus(ActivityStatusCode.Error);
             if (message is null || ex is InvalidDataException || retries >= 3)
             {
-                logger.LogWarning(ex, "Dead-lettering {Route} after {Retries} retries.", delivery.RoutingKey, retries);
+                logger.LogWarning("Dead-lettering {Route} after {Retries} retries.", delivery.RoutingKey, retries);
                 await channel.BasicRejectAsync(delivery.DeliveryTag, false, ct);
                 return;
             }
 
-            logger.LogWarning(ex, "Scheduling retry {Attempt} for {Route}.", retries + 1, delivery.RoutingKey);
+            logger.LogWarning("Scheduling retry {Attempt} for {Route}.", retries + 1, delivery.RoutingKey);
             await SendAsync(topology.RetryExchange, delivery.RoutingKey, message.Key, retries + 1, delivery.Body, ct);
             await channel.BasicAckAsync(delivery.DeliveryTag, false, ct);
             return;
         }
 
+        Signals.Count("rabbit_processed");
+        logger.LogInformation("Processed {Route}", delivery.RoutingKey);
         await channel.BasicAckAsync(delivery.DeliveryTag, false, ct);
     }
 }

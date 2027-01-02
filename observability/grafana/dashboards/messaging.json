@@ -1,0 +1,211 @@
+{
+  "uid": "of-messaging",
+  "title": "Messaging & Distributed Consistency",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Pending deliveries",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by(job,state) (orderflow_state{state=~\"outbox\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orderflow-prom"
+          },
+          "legendFormat": "{{job}} {{state}} {{operation}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Oldest pending",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by(job,state) (orderflow_state{state=~\"oldest_seconds\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orderflow-prom"
+          },
+          "legendFormat": "{{job}} {{state}} {{operation}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "RabbitMQ",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(operation,job) (orderflow_operations_total{operation=~\"rabbit_.*\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orderflow-prom"
+          },
+          "legendFormat": "{{job}} {{state}} {{operation}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Kafka",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(operation,job) (orderflow_operations_total{operation=~\"kafka_.*\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orderflow-prom"
+          },
+          "legendFormat": "{{job}} {{state}} {{operation}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Consumer lag",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by(job,state) (orderflow_state{state=~\"consumer_lag\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orderflow-prom"
+          },
+          "legendFormat": "{{job}} {{state}} {{operation}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Duplicates and retries",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(operation,job) (orderflow_operations_total{operation=~\"inbox_duplicate|outbox_retry\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orderflow-prom"
+          },
+          "legendFormat": "{{job}} {{state}} {{operation}} {{status}}"
+        }
+      ]
+    }
+  ]
+}

@@ -8,6 +8,7 @@
     <Project Path="src/OrderFlow.Messaging/OrderFlow.Messaging.csproj" />
     <Project Path="src/OrderFlow.Payments/OrderFlow.Payments.csproj" />
     <Project Path="src/OrderFlow.Streaming/OrderFlow.Streaming.csproj" />
+    <Project Path="src/OrderFlow.Telemetry/OrderFlow.Telemetry.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OrderFlow.Tests/OrderFlow.Tests.csproj" />

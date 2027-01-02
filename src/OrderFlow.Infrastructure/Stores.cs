@@ -1,8 +1,10 @@
+using OrderFlow.Telemetry;
 using Microsoft.Data.SqlClient;
 using OrderFlow.Messaging;
 using Microsoft.EntityFrameworkCore;
 using OrderFlow.Application;
 using OrderFlow.Domain;
+using Microsoft.Extensions.Logging;
 using OrderFlow.Streaming;
 
 namespace OrderFlow.Infrastructure;
@@ -33,7 +35,7 @@ internal sealed class ProductStore(OrderFlowDb db) : IProductStore
     }
 }
 
-internal sealed class OrderStore(OrderFlowDb db, Delivery events) : IOrderStore
+internal sealed class OrderStore(OrderFlowDb db, Delivery events, ILogger<OrderStore> log) : IOrderStore
 {
     public Task<List<Order>> ListAsync(CancellationToken ct) =>
         db.Orders.AsNoTracking().Include(o => o.Items).OrderBy(o => o.Id).ToListAsync(ct);
@@ -59,21 +61,31 @@ internal sealed class OrderStore(OrderFlowDb db, Delivery events) : IOrderStore
         events.Enqueue(db, BusinessEvent.Create(BusinessEvent.Created, order.Id, order.Total));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        Signals.Identify(order.Id);
+        Signals.Count("order_created");
+        log.LogInformation("Created order {OrderId}", order.Id);
     }
 
     public async Task<bool> ReceiveAsync(string messageId, CancellationToken ct)
     {
-        if (await db.Set<InboxEntry>().AnyAsync(x => x.MessageId == messageId, ct)) return false;
+        if (await db.Set<InboxEntry>().AnyAsync(x => x.MessageId == messageId, ct))
+        {
+            Signals.Count("inbox_duplicate");
+            return false;
+        }
         db.Add(new InboxEntry { MessageId = messageId });
         return true;
     }
 
     public async Task SavePaymentStateAsync(Order order, CancellationToken ct, bool enqueue = false)
     {
+        using var span = Signals.Spans.StartActivity("saga.persist");
+        Signals.Identify(order.Id);
+        var changed = db.Entry(order).Property(o => o.Status).IsModified;
         if (enqueue)
             events.Enqueue(db, new PaymentRequested(order.PendingPaymentKey!.Value, order.Id,
                 order.Total, order.PendingScenario!));
-        if (order.Status == OrderStatus.Paid && db.Entry(order).Property(o => o.Status).IsModified)
+        if (order.Status == OrderStatus.Paid && changed)
             events.Enqueue(db, BusinessEvent.Create(BusinessEvent.Paid, order.Id, order.Total));
         try
         {
@@ -87,5 +99,8 @@ internal sealed class OrderStore(OrderFlowDb db, Delivery events) : IOrderStore
         {
             throw new ConflictException("Concurrent order change. Reload the current state.");
         }
+        if (changed && order.Status == OrderStatus.Cancelled) Signals.Count("compensation");
+        log.LogInformation("Order {OrderId} persisted as {Status}, pending={Pending}", order.Id,
+            order.Status, order.PendingPaymentKey.HasValue);
     }
 }

@@ -1,3 +1,4 @@
+using OrderFlow.Telemetry;
 using Microsoft.EntityFrameworkCore;
 using OrderFlow.Application;
 using OrderFlow.Infrastructure;
@@ -27,6 +28,10 @@ public sealed class ReconciliationWorker(IServiceScopeFactory scopes, ILogger<Re
                         .ExecuteUpdateAsync(set => set.SetProperty(x => x.ReconcileAt,
                             x => DateTime.UtcNow.AddSeconds(60)), ct);
                     if (claimed == 0) continue;
+                    using var span = Signals.Spans.StartActivity("saga.reconcile");
+                    Signals.Identify(next.Id);
+                    Signals.Count("reconciliation");
+                    log.LogInformation("Reconciling order {OrderId}", next.Id);
                     var order = await db.Orders.Include(x => x.Items)
                         .SingleOrDefaultAsync(x => x.Id == next.Id && x.PendingPaymentKey == next.PendingPaymentKey, ct);
                     if (order != null)
@@ -34,9 +39,9 @@ public sealed class ReconciliationWorker(IServiceScopeFactory scopes, ILogger<Re
                     continue;
                 }
             }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
+            catch (Exception) when (!ct.IsCancellationRequested)
             {
-                log.LogWarning(ex, "Reconciliation interrupted. Pending attempts remain eligible for retry.");
+                log.LogWarning("Reconciliation interrupted. Pending attempts remain eligible for retry.");
             }
             await Task.Delay(1500, ct);
         }

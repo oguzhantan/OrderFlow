@@ -1,5 +1,44 @@
 name: orderflow
+x-telemetry: &telemetry
+  Telemetry__Seq: http://seq:5341
+  Telemetry__Endpoint: http://jaeger:4318/v1/traces
+  Telemetry__Metrics: http://prometheus:9090/api/v1/otlp/v1/metrics
 services:
+  seq:
+    profiles: [observability]
+    image: datalust/seq:2026.2.17959
+    environment:
+      ACCEPT_EULA: "Y"
+      SEQ_FIRSTRUN_ADMINPASSWORD: ${SEQ_PASSWORD:?Run local.ps1 first}
+      SEQ_CACHE_SYSTEMRAMTARGET: 0.25
+    ports: ["127.0.0.1:15341:80", "127.0.0.1:15342:5341"]
+    volumes: ["seq-data:/data"]
+  jaeger:
+    profiles: [observability]
+    image: jaegertracing/jaeger:2.23.0
+    ports: ["127.0.0.1:16686:16686", "127.0.0.1:14318:4318"]
+    environment:
+      GOMEMLIMIT: 384MiB
+  prometheus:
+    profiles: [observability]
+    image: prom/prometheus:v3.13.7
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--web.enable-otlp-receiver", "--storage.tsdb.retention.time=2d"]
+    ports: ["127.0.0.1:19090:9090"]
+    volumes:
+      - ./observability/prometheus:/etc/prometheus:ro
+      - prom-data:/prometheus
+  grafana:
+    profiles: [observability]
+    image: grafana/grafana:13.0.16
+    ports: ["127.0.0.1:13000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Run local.ps1 first}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/orderflow:ro
+      - grafana-data:/var/lib/grafana
   kafka:
     image: apache/kafka:4.1.1
     ports:
@@ -45,6 +84,7 @@ services:
       args: { PROJECT: src/OrderFlow.Analytics }
     command: ["OrderFlow.Analytics.dll"]
     environment:
+      <<: *telemetry
       Kafka__BootstrapServers: kafka:9092
       Analytics__Directory: /app/state
     volumes:
@@ -71,6 +111,12 @@ services:
       context: .
       args: { PROJECT: src/OrderFlow.Api }
     command: ["OrderFlow.Api.dll"]
+    healthcheck:
+      test: ["CMD", "dotnet", "OrderFlow.Api.dll", "--probe"]
+      interval: 20s
+      timeout: 8s
+      start_period: 30s
+      retries: 3
     ports: ["127.0.0.1:${ORDER_PORT:-5276}:8080"]
     environment:
       ASPNETCORE_URLS: http://+:8080
@@ -79,6 +125,7 @@ services:
       ConnectionStrings__Redis: redis:6379
       ProductCache__ServerIdentity: "127.0.0.1,14335"
       Payments__Url: http://payments:8080/
+      <<: *telemetry
       Kafka__BootstrapServers: kafka:9092
       Rabbit__Host: rabbitmq
       Rabbit__Port: 5672
@@ -90,10 +137,17 @@ services:
       context: .
       args: { PROJECT: src/OrderFlow.Payments }
     command: ["OrderFlow.Payments.dll"]
+    healthcheck:
+      test: ["CMD", "dotnet", "OrderFlow.Payments.dll", "--probe"]
+      interval: 20s
+      timeout: 8s
+      start_period: 30s
+      retries: 3
     environment:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__Payments: "Server=sql;Database=OrderFlowPayments;User ID=OrderFlowPaymentsApp;Password=${PAYMENTS_PASSWORD};Encrypt=True;TrustServerCertificate=True"
       PaymentProvider__Url: http://simulator:8080/
+      <<: *telemetry
       Kafka__BootstrapServers: kafka:9092
       Rabbit__Host: rabbitmq
       Rabbit__Port: 5672
@@ -135,6 +189,9 @@ services:
       timeout: 5s
       retries: 30
 volumes:
+  seq-data:
+  prom-data:
+  grafana-data:
   kafka-data:
   analytics-data:
   rabbit-data:

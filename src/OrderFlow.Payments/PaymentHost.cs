@@ -1,3 +1,4 @@
+using OrderFlow.Telemetry;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
@@ -8,12 +9,19 @@ namespace OrderFlow.Payments;
 
 public static class PaymentHost
 {
-    public static Task Main(string[] args) => Build(args).RunAsync();
+    public static async Task Main(string[] args)
+    {
+        if (args.Contains("--probe")) { Environment.ExitCode = await ServiceHealth.ProbeAsync(); return; }
+        await Build(args).RunAsync();
+    }
 
     public static WebApplication Build(string[] args, Action<WebApplicationBuilder>? configure = null)
     {
         var builder = WebApplication.CreateBuilder(args);
         configure?.Invoke(builder);
+        builder.Observe("payments");
+        if (builder.Configuration["Telemetry:Metrics"] != null)
+            builder.Services.AddHostedService<Backlog<PaymentDb>>();
         var config = builder.Configuration;
         if (config["urls"] is null) builder.WebHost.UseUrls("http://127.0.0.1:5288");
         builder.Services.AddDbContext<PaymentDb>(options => options.UseSqlServer(
@@ -29,9 +37,16 @@ public static class PaymentHost
         if (string.IsNullOrWhiteSpace(secret) || secret.Length < 32)
             throw new InvalidOperationException("Configure Payments__Token.");
         var expected = Encoding.UTF8.GetBytes(secret);
+        app.MeasureRequests();
+        app.MapProbes<PaymentDb>();
         app.UseExceptionHandler();
         app.Use(async (ctx, next) =>
         {
+            if (ctx.Request.Path == "/health/live" || ctx.Request.Path == "/health/ready")
+            {
+                await next();
+                return;
+            }
             var supplied = Encoding.UTF8.GetBytes(ctx.Request.Headers["X-OrderFlow-Key"].ToString());
             if (!CryptographicOperations.FixedTimeEquals(expected, supplied))
             {

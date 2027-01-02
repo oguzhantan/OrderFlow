@@ -1,3 +1,4 @@
+using OrderFlow.Telemetry;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
@@ -42,11 +43,13 @@ internal sealed class ProductCache(TimeSpan ttl, string prefix, ILogger<ProductC
             {
                 try
                 {
+                    using var read = Signals.Spans.StartActivity("redis.get");
                     previous = await redis!.GetDatabase().StringGetAsync(prefix + id).WaitAsync(ct);
                     hit = Decode(previous, id);
                 }
                 catch (Exception ex) when (IsUnavailable(ex))
                 {
+                    Signals.Count("cache_fallback");
                     log.LogWarning("Redis read unavailable for {Id}. Using SQL.", id);
                     return await load(ct);
                 }
@@ -55,9 +58,11 @@ internal sealed class ProductCache(TimeSpan ttl, string prefix, ILogger<ProductC
             if (hit is not null)
             {
                 log.LogDebug("Product cache hit {Id}", id);
+                Signals.Count("cache_hit");
                 return hit;
             }
 
+            Signals.Count("cache_miss");
             log.LogDebug("Product cache miss {Id}", id);
             var value = await load(ct);
             if (value is null) return null;
@@ -70,6 +75,7 @@ internal sealed class ProductCache(TimeSpan ttl, string prefix, ILogger<ProductC
                 {
                     // A concurrent commit replaces the observed value with a fresh marker.
                     // Only publish if the key is still exactly as it was before the SQL read.
+                    using var fill = Signals.Spans.StartActivity("redis.fill");
                     var transaction = redis!.GetDatabase().CreateTransaction();
                     RedisKey key = prefix + id;
                     transaction.AddCondition(previous.IsNull ? Condition.KeyNotExists(key) : Condition.StringEqual(key, previous));
@@ -115,6 +121,7 @@ internal sealed class ProductCache(TimeSpan ttl, string prefix, ILogger<ProductC
 
         try
         {
+            using var invalidate = Signals.Spans.StartActivity("redis.invalidate");
             await redis!.GetDatabase().StringSetAsync(prefix + id, "!" + Guid.NewGuid().ToString("N"), ttl);
         }
         catch (Exception ex) when (IsUnavailable(ex))

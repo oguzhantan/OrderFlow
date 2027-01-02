@@ -11,6 +11,8 @@ function Get-OrderFlowSetting([string]$Name) {
     }
     return $entry.Substring($Name.Length + 1)
 }
+$null = Get-OrderFlowSetting SEQ_PASSWORD
+$null = Get-OrderFlowSetting GRAFANA_PASSWORD
 $env:Payments__Token = Get-OrderFlowSetting PAYMENT_TOKEN
 $env:Rabbit__Password = Get-OrderFlowSetting RABBIT_PASSWORD
 $env:Rabbit__Port = if ($env:AMQP_PORT) { $env:AMQP_PORT } else { '15673' }

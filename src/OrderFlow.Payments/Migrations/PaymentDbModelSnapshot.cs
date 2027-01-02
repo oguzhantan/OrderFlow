@@ -59,6 +59,11 @@ namespace OrderFlow.Payments.Migrations
                     b.Property<DateTime>("Due")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime>("EnqueuedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
                     b.Property<Guid?>("Lease")
                         .HasColumnType("uniqueidentifier");
 
@@ -77,6 +82,13 @@ namespace OrderFlow.Payments.Migrations
                         .IsRequired()
                         .HasMaxLength(60)
                         .HasColumnType("nvarchar(60)");
+
+                    b.Property<string>("TraceParent")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("TraceState")
+                        .HasColumnType("nvarchar(max)");
 
                     b.HasKey("Id");
 

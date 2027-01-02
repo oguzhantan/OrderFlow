@@ -1,0 +1,18 @@
+groups:
+  - name: orderflow
+    rules:
+      - alert: HighErrorRate
+        expr: sum by(job) (rate(orderflow_http_seconds_count{status="5xx"}[2m])) / sum by(job) (rate(orderflow_http_seconds_count[2m])) > 0.05
+        for: 1m
+      - alert: SlowRequests
+        expr: histogram_quantile(0.95, sum by(job,le) (rate(orderflow_http_seconds_bucket[2m]))) > 1
+        for: 1m
+      - alert: MissingService
+        expr: absent(orderflow_state{job="orders",state="heartbeat"}) or absent(orderflow_state{job="payments",state="heartbeat"}) or absent(orderflow_state{job="analytics",state="heartbeat"}) or time() - max by(job) (orderflow_state{state="heartbeat"}) > 30
+        for: 30s
+      - alert: OutboxBehind
+        expr: orderflow_state{state="outbox"} > 20 or orderflow_state{state="oldest_seconds"} > 45
+        for: 30s
+      - alert: ConsumerBehind
+        expr: orderflow_state{state="consumer_lag"} > 10
+        for: 30s

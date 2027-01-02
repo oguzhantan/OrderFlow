@@ -1,0 +1,178 @@
+{
+  "uid": "of-business",
+  "title": "Order & Payment Operations",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Orders and compensation",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(operation,job) (orderflow_operations_total{operation=~\"order_created|compensation\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orderflow-prom"
+          },
+          "legendFormat": "{{job}} {{state}} {{operation}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Payment outcomes",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(operation,job) (orderflow_operations_total{operation=~\"payment_.*\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orderflow-prom"
+          },
+          "legendFormat": "{{job}} {{state}} {{operation}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Saga states",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by(job,state) (orderflow_state{state=~\"saga_.*\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orderflow-prom"
+          },
+          "legendFormat": "{{job}} {{state}} {{operation}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Provider retries and recovery",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(operation,job) (orderflow_operations_total{operation=~\"provider_.*|reconciliation\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orderflow-prom"
+          },
+          "legendFormat": "{{job}} {{state}} {{operation}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Cache reads",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(operation,job) (orderflow_operations_total{operation=~\"cache_.*\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orderflow-prom"
+          },
+          "legendFormat": "{{job}} {{state}} {{operation}} {{status}}"
+        }
+      ]
+    }
+  ]
+}

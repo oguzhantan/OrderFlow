@@ -1,0 +1,145 @@
+{
+  "uid": "of-system",
+  "title": "System Overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Heartbeat age",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "time() - max by(job,state) (orderflow_state{state=~\"heartbeat\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orderflow-prom"
+          },
+          "legendFormat": "{{job}} {{state}} {{operation}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "CPU usage",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cores",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(job) (rate(dotnet_process_cpu_time_seconds_total[2m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orderflow-prom"
+          },
+          "legendFormat": "{{job}} {{state}} {{operation}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Working set",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "dotnet_process_memory_working_set_bytes",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orderflow-prom"
+          },
+          "legendFormat": "{{job}} {{state}} {{operation}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "GC collections",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(job) (rate(dotnet_gc_collections_total[2m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orderflow-prom"
+          },
+          "legendFormat": "{{job}} {{state}} {{operation}} {{status}}"
+        }
+      ]
+    }
+  ]
+}

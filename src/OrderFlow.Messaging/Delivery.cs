@@ -1,3 +1,4 @@
+using OrderFlow.Telemetry;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,9 @@ public sealed class InboxEntry
 
 public sealed class OutboxEntry
 {
+    public DateTime EnqueuedAt { get; init; }
+    public string? TraceParent { get; init; } = System.Diagnostics.Activity.Current?.Id;
+    public string? TraceState { get; init; } = System.Diagnostics.Activity.Current?.TraceStateString;
     public long Id { get; init; }
     public required string Destination { get; init; }
     public required string MessageId { get; init; }
@@ -31,6 +35,8 @@ public sealed class OutboxEntry
         inbox.HasKey(x => x.MessageId);
         inbox.Property(x => x.MessageId).HasMaxLength(100);
         var box = model.Entity<OutboxEntry>().ToTable("Outbox");
+        box.Property(x => x.EnqueuedAt).HasDefaultValueSql("SYSUTCDATETIME()");
+        box.Property(x => x.TraceParent).HasMaxLength(128);
         box.Property(x => x.Destination).HasMaxLength(260);
         box.Property(x => x.Route).HasMaxLength(60);
         box.Property(x => x.MessageId).HasMaxLength(100);

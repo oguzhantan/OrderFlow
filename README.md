@@ -1,6 +1,6 @@
 # OrderFlow
 
-Stage 9 organizes the public API into [MediatR commands and queries](docs/stage-9.md). Stage 8 adds [durable delivery, reconciliation and cancellation](docs/stage-8.md). Stage 7 adds [Kafka analytics and replay](docs/stage-7.md). Stage 6 provides [asynchronous RabbitMQ payments](docs/stage-6.md) alongside the synchronous HTTP path between two independently deployable .NET 10 services. Order Service retains the public API, products, inventory, orders and Redis cache. Payment Service owns charge attempts and communicates with the local payment simulator. See [service boundaries and recovery](docs/stage-5.md).
+Stage 10 adds [local observability, health checks and a live trace lab](docs/stage-10.md). Stage 9 organizes the public API into [MediatR commands and queries](docs/stage-9.md). Stage 8 adds [durable delivery, reconciliation and cancellation](docs/stage-8.md). Stage 7 adds [Kafka analytics and replay](docs/stage-7.md). Stage 6 provides [asynchronous RabbitMQ payments](docs/stage-6.md) alongside the synchronous HTTP path between two independently deployable .NET 10 services. Order Service retains the public API, products, inventory, orders and Redis cache. Payment Service owns charge attempts and communicates with the local payment simulator. See [service boundaries and recovery](docs/stage-5.md).
 
 ## Local setup
 
@@ -13,7 +13,7 @@ pwsh -File setup.ps1
 docker compose --profile apps up -d --build --no-deps orders payments simulator analytics
 ```
 
-Setup generates local secrets in ignored `.env`, starts SQL Server, Redis, RabbitMQ, Kafka and its read-only UI, migrates the two service databases and provisions separate runtime logins. Keep the file with the SQL and RabbitMQ volumes. Never commit it or publish expanded Compose configuration. The legacy OrderFlow database and its payment history remain separate. Stage 9 retains the Stage 5 databases. Do not point either new migration set at the old database.
+Setup generates local secrets in ignored `.env`, starts SQL Server, Redis, RabbitMQ, Kafka and its read-only UI, migrates the two service databases and provisions separate runtime logins. Keep the file with the SQL and RabbitMQ volumes. Never commit it or publish expanded Compose configuration. The legacy OrderFlow database and its payment history remain separate. Stage 10 retains the Stage 5 databases. Do not point either new migration set at the old database.
 
 Open [OpenAPI](http://127.0.0.1:5276/openapi/v1.json) or run [the HTTP examples](src/OrderFlow.Api/OrderFlow.Api.http). Only the Order Service application port is published. Stop the application containers with `docker compose --profile apps stop orders payments simulator analytics`. Use `docker compose stop sql redis rabbitmq kafka-ui kafka` when finished with local infrastructure.
 
@@ -54,6 +54,10 @@ The local endpoints use ports 5276, 5288 and 5287 respectively. SQL listens on 1
 | POST | /api/orders/{id}/payments/async | Same body, 202 after durable SQL acceptance, including during broker outages. Poll order and history for the result. |
 
 Use 1–100 distinct products and positive quantities. Prices have at most two decimal places. Product PUT requires the latest base64 version. Missing versions return 400, stale versions 409. Refresh before retrying. Payment amounts use order item price snapshots. On the synchronous path both `{"outcome":"failure"}` and `{"outcome":"success"}` return 201 when confirmed. A decline retains reserved stock. After an uncertain response, compare the order and payment history, while the Order Service retries the pending key automatically. A new POST after a terminal decline starts a new attempt.
+
+### Local observability
+
+Run `docker compose --profile observability up -d --no-deps seq jaeger prometheus grafana` after setup for the single-user lab. Starting Seq accepts its EULA. See [access and first sign-in](docs/stage-10.md) before starting. The application continues to serve requests without this profile. Check [liveness](http://127.0.0.1:5276/health/live) and [SQL readiness](http://127.0.0.1:5276/health/ready).
 
 ## Verification
 

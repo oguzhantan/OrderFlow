@@ -1,3 +1,4 @@
+using OrderFlow.Telemetry;
 using System.Diagnostics;
 using FluentValidation;
 using MediatR;
@@ -33,6 +34,8 @@ public sealed class RequestLogging<TRequest, TResponse>(ILogger<RequestLogging<T
 {
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken ct)
     {
+        using var span = System.Diagnostics.Activity.Current == null ? null :
+            Signals.Spans.StartActivity(typeof(TRequest).Name);
         log.LogInformation("Handling {RequestType}", typeof(TRequest).Name);
         try
         {

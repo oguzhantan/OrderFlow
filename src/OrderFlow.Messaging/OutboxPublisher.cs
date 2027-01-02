@@ -1,3 +1,4 @@
+using OrderFlow.Telemetry;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -35,9 +36,9 @@ public sealed class OutboxPublisher<T>(IServiceScopeFactory scopes, Delivery del
                     }
                 }
             }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
+            catch (Exception) when (!ct.IsCancellationRequested)
             {
-                log.LogWarning(ex, "Outbox polling failed for {Destination}", destination);
+                log.LogWarning("Outbox polling failed for {Destination}", destination);
                 await Task.Delay(2000, ct);
             }
             await Task.Delay(300, ct);
@@ -66,6 +67,8 @@ public sealed class OutboxPublisher<T>(IServiceScopeFactory scopes, Delivery del
 
     private async Task DispatchAsync(T db, OutboxEntry row, CancellationToken ct)
     {
+        using var span = Signals.Resume("outbox.dispatch", System.Diagnostics.ActivityKind.Internal, row.TraceParent, row.TraceState);
+        Signals.Identify(row.OrderId, row.MessageId, Guid.TryParse(row.MessageId, out var id) ? id : null);
         var owned = db.Set<OutboxEntry>().Where(o => o.Id == row.Id && o.Lease == row.Lease);
         try
         {
@@ -74,14 +77,17 @@ public sealed class OutboxPublisher<T>(IServiceScopeFactory scopes, Delivery del
             else
                 await rabbit.PublishAsync(row.Decode(), ct);
         }
-        catch (Exception ex) when (!ct.IsCancellationRequested)
+        catch (Exception) when (!ct.IsCancellationRequested)
         {
-            log.LogWarning(ex, "Unconfirmed delivery {MessageId}, attempt {Attempts}", row.MessageId, row.Attempts);
+            span?.SetStatus(System.Diagnostics.ActivityStatusCode.Error);
+            Signals.Count("outbox_retry");
+            log.LogWarning("Unconfirmed delivery {MessageId}, attempt {Attempts}", Signals.MessageId(row.MessageId), row.Attempts);
             int delay = 1 << Math.Min(row.Attempts, 6);
             await owned.ExecuteUpdateAsync(set => set.SetProperty(o => o.Lease, (Guid?)null)
                 .SetProperty(o => o.Due, o => DateTime.UtcNow.AddSeconds(delay)), ct);
             return;
         }
+        log.LogInformation("Published {Route} for order {OrderId}", row.Route, row.OrderId);
         await owned.ExecuteUpdateAsync(set => set.SetProperty(o => o.Lease, (Guid?)null)
             .SetProperty(o => o.PublishedAt, o => DateTime.UtcNow), ct);
     }

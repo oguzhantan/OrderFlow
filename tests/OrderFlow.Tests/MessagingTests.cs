@@ -14,7 +14,7 @@ using static System.Net.HttpStatusCode;
 
 namespace OrderFlow.Tests;
 
-public sealed class MessagingTests(SqlFixture sql) : IClassFixture<SqlFixture>, IAsyncLifetime
+public sealed partial class MessagingTests(SqlFixture sql) : IClassFixture<SqlFixture>, IAsyncLifetime
 {
     private readonly string prefix = "test." + Guid.NewGuid().ToString("N");
     private readonly int port = int.Parse(Environment.GetEnvironmentVariable("Rabbit__Port") ?? "15673");
@@ -315,6 +315,7 @@ public sealed class MessagingTests(SqlFixture sql) : IClassFixture<SqlFixture>, 
         using var recovered = orders.CreateClient();
         await Ready(orders.Services);
 
+        int? offlineOrder = null;
         // The opt-in fault lab targets only the temporary broker created by broker-restart.ps1.
         if (Environment.GetEnvironmentVariable("ORDERFLOW_TEST_BROKER") is { } suffix &&
             Guid.TryParseExact(suffix, "N", out var isolated))
@@ -335,6 +336,14 @@ public sealed class MessagingTests(SqlFixture sql) : IClassFixture<SqlFixture>, 
                 await Until(() => Task.FromResult(!orders.Services.GetRequiredService<PaymentBus>().Ready));
                 Assert.Equal(Accepted, (await Queue(recovered, id)).StatusCode);
                 Assert.Equal(key, (await Read(id)).PendingPaymentKey);
+                offlineOrder = await Place();
+                Assert.Equal(Accepted, (await Queue(recovered, offlineOrder.Value)).StatusCode);
+                Assert.Equal(OK, (await recovered.GetAsync("/health/ready")).StatusCode);
+                await using var db = sql.Open();
+                Assert.True(await db.Set<OutboxEntry>().AnyAsync(x => x.OrderId == offlineOrder &&
+                    x.Route == "payment.requested" && x.PublishedAt == null));
+                // Let both the backlog sampler and the OTLP exporter observe the outage.
+                if (Environment.GetEnvironmentVariable("Telemetry__Metrics") != null) await Task.Delay(11000);
             }
             finally { await Control("start_app"); }
             await Ready(orders.Services);
@@ -343,6 +352,8 @@ public sealed class MessagingTests(SqlFixture sql) : IClassFixture<SqlFixture>, 
         await using var worker = await sql.StartPayments(prefix: prefix);
         await Until(async () => (await Read(id)).Status == OrderStatus.Paid);
         Assert.Equal(1, sql.Ledger.Requests(key));
+        if (offlineOrder.HasValue)
+            await Until(async () => (await Read(offlineOrder.Value)).Status == OrderStatus.Paid);
     }
 
     [Fact]
