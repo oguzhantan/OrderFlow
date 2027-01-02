@@ -18,7 +18,7 @@ public static class Registration
         services.AddHttpClient<IPaymentClient, PaymentClient>(client =>
         {
             var url = new Uri(config["Payments:Url"] ?? "http://127.0.0.1:5288/");
-            if (url.Scheme != "http" || (!url.IsLoopback && url.Host != "payments"))
+            if (url.Scheme != "http" || (!url.IsLoopback && url.Host != "payments" && !(url.Host == "scale-gateway" && url.Port == 8081)))
                 throw new InvalidOperationException("Unsupported internal payment endpoint.");
             client.BaseAddress = url;
             client.Timeout = TimeSpan.FromSeconds(8);

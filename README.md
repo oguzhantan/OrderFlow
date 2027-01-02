@@ -1,5 +1,7 @@
 # OrderFlow
 
+Stage 11 adds an isolated [YARP scaling lab, k6 benchmarks and failover checks](docs/stage-11.md). The normal API remains on port 5276.
+
 Stage 10 adds [local observability, health checks and a live trace lab](docs/stage-10.md). Stage 9 organizes the public API into [MediatR commands and queries](docs/stage-9.md). Stage 8 adds [durable delivery, reconciliation and cancellation](docs/stage-8.md). Stage 7 adds [Kafka analytics and replay](docs/stage-7.md). Stage 6 provides [asynchronous RabbitMQ payments](docs/stage-6.md) alongside the synchronous HTTP path between two independently deployable .NET 10 services. Order Service retains the public API, products, inventory, orders and Redis cache. Payment Service owns charge attempts and communicates with the local payment simulator. See [service boundaries and recovery](docs/stage-5.md).
 
 ## Local setup

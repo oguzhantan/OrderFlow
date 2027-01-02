@@ -19,7 +19,7 @@ public static class PaymentRegistration
         services.AddHttpClient<IPaymentProvider, PaymentProvider>(client =>
         {
             var url = new Uri(configuration["PaymentProvider:Url"] ?? "http://127.0.0.1:5287/");
-            if ((!url.IsLoopback && url.Host != "simulator") || url.Scheme != Uri.UriSchemeHttp)
+            if ((!url.IsLoopback && url.Host != "simulator" && url.Host != "s11-sim") || url.Scheme != Uri.UriSchemeHttp)
                 throw new InvalidOperationException("The simulator requires a local HTTP address.");
             client.BaseAddress = url;
             client.Timeout = TimeSpan.FromSeconds(5);

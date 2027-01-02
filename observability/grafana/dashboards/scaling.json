@@ -1,0 +1,187 @@
+{
+  "uid": "of-scaling",
+  "title": "OrderFlow Scaling Lab",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "CPU cores",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(dotnet_process_cpu_time_seconds_total{job=~\"s11-.*\"}[30s])",
+          "legendFormat": "{{job}} {{operation}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Working set",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "dotnet_process_memory_working_set_bytes{job=~\"s11-.*\"}",
+          "legendFormat": "{{job}} {{operation}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "SQL pool",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "orderflow_state{job=~\"s11-.*\",state=\"number-of-pooled-connections\"}",
+          "legendFormat": "{{job}} {{operation}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Outbox pending",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "orderflow_state{job=~\"s11-.*\",state=\"outbox\"}",
+          "legendFormat": "{{job}} {{operation}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Kafka lag",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "orderflow_state{job=~\"s11-.*\",state=\"consumer_lag\"}",
+          "legendFormat": "{{job}} {{operation}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Cache lookups / s",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orderflow-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(orderflow_operations_total{job=~\"s11-.*\",operation=~\"cache_hit|cache_miss\"}[30s])",
+          "legendFormat": "{{job}} {{operation}}"
+        }
+      ]
+    }
+  ]
+}

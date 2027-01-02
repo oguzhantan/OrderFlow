@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\tools\OrderFlow.PaymentSimulator\OrderFlow.PaymentSimulator.csproj" />
     <ProjectReference Include="..\..\src\OrderFlow.Payments\OrderFlow.Payments.csproj" />
     <ProjectReference Include="..\..\src\OrderFlow.Analytics\OrderFlow.Analytics.csproj" />
+    <ProjectReference Include="..\..\src\OrderFlow.Gateway\OrderFlow.Gateway.csproj" />
   </ItemGroup>
 
 </Project>

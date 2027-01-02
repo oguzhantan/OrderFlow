@@ -19,6 +19,11 @@ public static class TelemetryRegistration
     public static void Observe(this IHostApplicationBuilder builder, string service)
     {
         var config = builder.Configuration;
+        if (config["LabReplica"] is { Length: > 0 } replica)
+        {
+            service = replica;
+            builder.Services.AddHostedService<PoolMetrics>();
+        }
         builder.Logging.ClearProviders();
         builder.Services.AddSerilog((_, logger) =>
         {
@@ -88,6 +93,8 @@ public static class TelemetryRegistration
     {
         public override void OnEnd(Activity span)
         {
+            if (span.Source.Name.Contains("SqlClient", StringComparison.OrdinalIgnoreCase))
+                PoolMetrics.Query.Record(span.Duration.TotalMilliseconds);
             foreach (var key in new[] { "db.statement", "db.query.text", "url.query", "url.full", "http.url", "db.connection_string" })
                 span.SetTag(key, null);
             if (span.StatusDescription != null) span.SetStatus(span.Status);

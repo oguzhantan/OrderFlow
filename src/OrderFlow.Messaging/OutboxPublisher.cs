@@ -20,6 +20,7 @@ public sealed class OutboxPublisher<T>(IServiceScopeFactory scopes, Delivery del
     {
         if (destination == delivery.Kafka && string.IsNullOrWhiteSpace(config["Kafka:BootstrapServers"])) return;
         if (destination == delivery.Rabbit && config["Rabbit:Enabled"] == "false") return;
+        var idleMs = Math.Clamp(config.GetValue("Outbox:IdleMs", 300), 50, 5000);
         while (!ct.IsCancellationRequested)
         {
             try
@@ -41,7 +42,7 @@ public sealed class OutboxPublisher<T>(IServiceScopeFactory scopes, Delivery del
                 log.LogWarning("Outbox polling failed for {Destination}", destination);
                 await Task.Delay(2000, ct);
             }
-            await Task.Delay(300, ct);
+            await Task.Delay(idleMs, ct);
         }
     }
 

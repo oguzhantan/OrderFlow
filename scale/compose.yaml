@@ -1,0 +1,135 @@
+name: orderflow-scale
+networks:
+  default:
+    external: true
+    name: orderflow_default
+x-common: &common
+  DOTNET_PROCESSOR_COUNT: 2
+  ASPNETCORE_URLS: http://+:8080
+  Telemetry__Metrics: http://prometheus:9090/api/v1/otlp/v1/metrics
+  Telemetry__Endpoint: http://jaeger:4318/v1/traces
+  Payments__Token: ${LAB_TOKEN:?Use lab.ps1}
+  Kafka__BootstrapServers: kafka:9092
+  Kafka__Topic: scale.${LAB_ID:?Use lab.ps1}
+  Rabbit__Host: s11-rabbit
+  Rabbit__Port: 5672
+  Rabbit__Password: ${LAB_RABBIT_PASSWORD}
+  Outbox__IdleMs: ${LAB_IDLE:-300}
+services:
+  scale-gateway:
+    image: orderflow-lab-gateway
+    command: ["OrderFlow.Gateway.dll"]
+    ports: ["127.0.0.1:15276:8080"]
+    cpus: 1
+    mem_limit: 192m
+    environment:
+      ASPNETCORE_URLS: http://+:8080;http://+:8081
+      DOTNET_PROCESSOR_COUNT: 2
+      Orders: ${LAB_ORDERS:-1}
+      Payments: ${LAB_PAYMENTS:-1}
+      Balance: ${LAB_POLICY:-RoundRobin}
+      Tokens: ${LAB_TOKENS:-0}
+      ShowReplica: "true"
+      Logging__LogLevel__Default: Warning
+  s11-rabbit:
+    image: rabbitmq:4-management
+    hostname: s11-rabbit
+    ports: ["127.0.0.1:25672:15672"]
+    mem_limit: 384m
+    environment:
+      RABBITMQ_DEFAULT_USER: orderflow
+      RABBITMQ_DEFAULT_PASS: ${LAB_RABBIT_PASSWORD}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+    healthcheck:
+      test: ["CMD","rabbitmq-diagnostics","-q","check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+  s11-sim:
+    image: orderflow-lab-paymentsimulator
+    command: ["OrderFlow.PaymentSimulator.dll"]
+    mem_limit: 160m
+    environment:
+      DOTNET_PROCESSOR_COUNT: 2
+  s11-analytics:
+    image: orderflow-lab-analytics
+    command: ["OrderFlow.Analytics.dll"]
+    mem_limit: 192m
+    environment:
+      LabReplica: s11-analytics
+      DOTNET_PROCESSOR_COUNT: 2
+      Telemetry__Metrics: http://prometheus:9090/api/v1/otlp/v1/metrics
+      Telemetry__Endpoint: http://jaeger:4318/v1/traces
+      Kafka__BootstrapServers: kafka:9092
+      Kafka__Topic: scale.${LAB_ID}
+      Analytics__GroupId: scale.${LAB_ID}
+      Analytics__Directory: /app/state
+  s11-o1:
+    image: orderflow-lab-api
+    command: ["OrderFlow.Api.dll"]
+    cpus: ${LAB_CPU:-0.50}
+    mem_limit: ${LAB_RAM:-256m}
+    environment:
+      <<: *common
+      LabReplica: s11-o1
+      AllowedHosts: "localhost;127.0.0.1;[::1];s11-o1"
+      ConnectionStrings__Orders: "Server=sql;Database=Scale${LAB_ID}Orders;User ID=Scale${LAB_ID}OrdersApp;Password=${LAB_ORDERS_PASSWORD};Encrypt=True;TrustServerCertificate=True;Max Pool Size=40"
+      Payments__Url: http://scale-gateway:8081/
+      ConnectionStrings__Redis: redis:6379
+      ProductCache__Mode: ${LAB_CACHE:-Redis}
+  s11-o2:
+    image: orderflow-lab-api
+    command: ["OrderFlow.Api.dll"]
+    cpus: ${LAB_CPU:-0.50}
+    mem_limit: ${LAB_RAM:-256m}
+    environment:
+      <<: *common
+      LabReplica: s11-o2
+      AllowedHosts: "localhost;127.0.0.1;[::1];s11-o2"
+      ConnectionStrings__Orders: "Server=sql;Database=Scale${LAB_ID}Orders;User ID=Scale${LAB_ID}OrdersApp;Password=${LAB_ORDERS_PASSWORD};Encrypt=True;TrustServerCertificate=True;Max Pool Size=40"
+      Payments__Url: http://scale-gateway:8081/
+      ConnectionStrings__Redis: redis:6379
+      ProductCache__Mode: ${LAB_CACHE:-Redis}
+  s11-o3:
+    image: orderflow-lab-api
+    command: ["OrderFlow.Api.dll"]
+    cpus: ${LAB_CPU:-0.50}
+    mem_limit: ${LAB_RAM:-256m}
+    environment:
+      <<: *common
+      LabReplica: s11-o3
+      AllowedHosts: "localhost;127.0.0.1;[::1];s11-o3"
+      ConnectionStrings__Orders: "Server=sql;Database=Scale${LAB_ID}Orders;User ID=Scale${LAB_ID}OrdersApp;Password=${LAB_ORDERS_PASSWORD};Encrypt=True;TrustServerCertificate=True;Max Pool Size=40"
+      Payments__Url: http://scale-gateway:8081/
+      ConnectionStrings__Redis: redis:6379
+      ProductCache__Mode: ${LAB_CACHE:-Redis}
+  s11-p1:
+    image: orderflow-lab-payments
+    command: ["OrderFlow.Payments.dll"]
+    cpus: ${LAB_CPU:-0.50}
+    mem_limit: ${LAB_RAM:-256m}
+    environment:
+      <<: *common
+      LabReplica: s11-p1
+      ConnectionStrings__Payments: "Server=sql;Database=Scale${LAB_ID}Payments;User ID=Scale${LAB_ID}PaymentsApp;Password=${LAB_PAYMENTS_PASSWORD};Encrypt=True;TrustServerCertificate=True;Max Pool Size=40"
+      PaymentProvider__Url: http://s11-sim:8080/
+  s11-p2:
+    image: orderflow-lab-payments
+    command: ["OrderFlow.Payments.dll"]
+    cpus: ${LAB_CPU:-0.50}
+    mem_limit: ${LAB_RAM:-256m}
+    environment:
+      <<: *common
+      LabReplica: s11-p2
+      ConnectionStrings__Payments: "Server=sql;Database=Scale${LAB_ID}Payments;User ID=Scale${LAB_ID}PaymentsApp;Password=${LAB_PAYMENTS_PASSWORD};Encrypt=True;TrustServerCertificate=True;Max Pool Size=40"
+      PaymentProvider__Url: http://s11-sim:8080/
+  s11-p3:
+    image: orderflow-lab-payments
+    command: ["OrderFlow.Payments.dll"]
+    cpus: ${LAB_CPU:-0.50}
+    mem_limit: ${LAB_RAM:-256m}
+    environment:
+      <<: *common
+      LabReplica: s11-p3
+      ConnectionStrings__Payments: "Server=sql;Database=Scale${LAB_ID}Payments;User ID=Scale${LAB_ID}PaymentsApp;Password=${LAB_PAYMENTS_PASSWORD};Encrypt=True;TrustServerCertificate=True;Max Pool Size=40"
+      PaymentProvider__Url: http://s11-sim:8080/
